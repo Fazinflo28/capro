@@ -118,7 +118,11 @@ enum FrameRenderer {
         let fills = s.screenFills(outputRatio: outputRatio)
         let vertical = s.verticalLayout(outputRatio: outputRatio)
         // Split screen: the screen sits in the top part, the camera in the bottom part.
-        let splitLine = O.height * CGFloat(1 - min(max(s.splitRatio, 0.25), 0.75))   // y of the divider (CI: y up)
+        // The screen's part is never taller than the screen itself at full width — no empty bands; the camera
+        // gets all the remaining height.
+        let fullWidthHeight = (O.width - 2 * pad) * H / max(W, 1) + 2 * pad
+        let topHeight = min(O.height * CGFloat(min(max(s.splitRatio, 0.25), 0.75)), fullWidthHeight)
+        let splitLine = O.height - topHeight                                          // y of the divider (CI: y up)
         var R: CGRect
         if fills {
             R = avail
