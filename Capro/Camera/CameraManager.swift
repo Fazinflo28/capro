@@ -67,9 +67,18 @@ final class CameraManager: NSObject, AVCaptureVideoDataOutputSampleBufferDelegat
             try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
                 self.sessionQueue.async {
                     do {
+                        // Already running with this camera: change nothing. Re-configuring a LIVE camera
+                        // (format / frame rate) crashed inside Apple's camera system (CoreMediaIO).
+                        if self.session.isRunning, self.currentInput?.device.uniqueID == device.uniqueID {
+                            continuation.resume()
+                            return
+                        }
+                        if self.session.isRunning { self.session.stopRunning() }
                         try self.configure(device: device)
-                        self.applyLightMode(to: device)
-                        if !self.session.isRunning { self.session.startRunning() }
+                        // The custom light mode is only for USB / external cameras (e.g. DJI), and only
+                        // while the camera is stopped. The built-in camera uses the simple 720p preset.
+                        if Self.usesLightMode(device) { self.applyLightMode(to: device) }
+                        self.session.startRunning()
                         continuation.resume()
                     } catch {
                         continuation.resume(throwing: error)
@@ -102,7 +111,7 @@ final class CameraManager: NSObject, AVCaptureVideoDataOutputSampleBufferDelegat
 
         // Light camera mode (720p–1080p, 30 fps) is applied right after this, in applyLightMode(to:).
         // Preset only as a starting point / fallback.
-        if Self.bestFormat(for: device) == nil {
+        if !Self.usesLightMode(device) {
             if session.canSetSessionPreset(.hd1280x720) {
                 session.sessionPreset = .hd1280x720        // plenty for the bubble, much lighter than 1080p
             } else if session.canSetSessionPreset(.high) {
@@ -138,6 +147,11 @@ final class CameraManager: NSObject, AVCaptureVideoDataOutputSampleBufferDelegat
         } catch {
             ErrorLog.shared.note("Camera mode could not be set: \(error.localizedDescription)")
         }
+    }
+
+    /// External cameras (USB, DJI…) that need an explicit light mode. Built-in and iPhone cameras use the preset.
+    static func usesLightMode(_ device: AVCaptureDevice) -> Bool {
+        kind(of: device) == .usb && bestFormat(for: device) != nil
     }
 
     /// The lightest good-looking mode: closest to 1280×720 (never above 1920×1080) that can do 30 fps.
