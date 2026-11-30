@@ -2,309 +2,582 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Capro — Screen Recorder for Mac</title>
-<meta name="description" content="Capro (Capture Pro) is a free, open-source screen recorder and editor for Mac: smooth cursor, auto zoom, camera bubble, transcript editing and Loom-style share links.">
-<meta property="og:title" content="Capro — Screen Recorder for Mac">
-<meta property="og:description" content="Free, open-source screen recording with auto zoom, smooth cursor, camera bubble and share links.">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Capro — Product demos & screen recordings that edit themselves</title>
+<meta name="description" content="Capro is a free, open-source screen recorder for Mac built for SaaS teams, founders and creators. Record a product demo once — Capro adds smooth zooms, a polished cursor, your camera and a shareable link.">
+<meta property="og:title" content="Capro — Product demos that edit themselves">
+<meta property="og:description" content="Free Mac screen recorder for SaaS demos, tutorials and YouTube. Auto zoom, smooth cursor, camera bubble, transcript editing and share links.">
+<meta property="og:image" content="https://fazinflo28.github.io/capro/icon.png">
+<meta name="theme-color" content="#070609">
 <link rel="icon" href="favicon.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
 <style>
   :root {
-    --bg: #070609;
-    --surface: #0e0d12;
-    --surface-2: #131218;
-    --line: rgba(255,255,255,.07);
-    --line-2: rgba(255,255,255,.12);
-    --text: #f5f4f8;
-    --muted: #8f8a9c;
-    --accent: #7D5CFA;
-    --accent-2: #9b82ff;
-    --radius: 20px;
+    --bg: #070609; --surface: #0e0d12; --surface-2: #131218; --surface-3: #1a1822;
+    --line: rgba(255,255,255,.07); --line-2: rgba(255,255,255,.12);
+    --text: #f5f4f8; --muted: #8f8a9c; --accent: #7D5CFA; --accent-2: #9b82ff; --accent-soft: rgba(125,92,250,.14);
     --ease: cubic-bezier(.22,1,.36,1);
   }
   * { box-sizing: border-box; margin: 0; }
-  html { scroll-behavior: smooth; }
-  body {
-    background: var(--bg); color: var(--text);
-    font-family: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-    -webkit-font-smoothing: antialiased; line-height: 1.5; overflow-x: hidden;
-  }
+  html { scroll-behavior: smooth; -webkit-text-size-adjust: 100%; }
+  body { background: var(--bg); color: var(--text); font-family: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+         -webkit-font-smoothing: antialiased; line-height: 1.5; overflow-x: hidden; }
   a { color: inherit; text-decoration: none; }
   svg { display: block; }
-  .wrap { max-width: 1120px; margin: 0 auto; padding: 0 24px; }
+  .wrap { max-width: 1140px; margin: 0 auto; padding: 0 20px; }
 
-  /* soft glow behind the hero */
-  .glow {
-    position: absolute; inset: -20% 0 auto 0; height: 760px; pointer-events: none; z-index: 0;
-    background: radial-gradient(600px 340px at 50% 30%, rgba(125,92,250,.22), transparent 70%);
-  }
-
-  /* nav */
-  nav {
-    position: fixed; top: 16px; left: 50%; transform: translateX(-50%); z-index: 50;
-    width: min(1072px, calc(100% - 32px));
-    display: flex; align-items: center; justify-content: space-between;
-    padding: 10px 10px 10px 18px; border-radius: 999px;
-    background: rgba(14,13,18,.6); border: 1px solid var(--line);
-    backdrop-filter: blur(16px) saturate(140%); -webkit-backdrop-filter: blur(16px) saturate(140%);
-  }
-  .brand { display: flex; align-items: center; gap: 10px; font-weight: 700; font-size: 15px; letter-spacing: -.01em; }
+  /* ---------- nav ---------- */
+  nav { position: fixed; top: 14px; left: 50%; transform: translateX(-50%); z-index: 50; width: min(1100px, calc(100% - 24px));
+        display: flex; align-items: center; justify-content: space-between; padding: 8px 8px 8px 16px; border-radius: 999px;
+        background: rgba(14,13,18,.62); border: 1px solid var(--line); backdrop-filter: blur(16px) saturate(140%); -webkit-backdrop-filter: blur(16px) saturate(140%); }
+  .brand { display: flex; align-items: center; gap: 9px; font-weight: 700; font-size: 16px; letter-spacing: -.01em; }
   .brand img { width: 26px; height: 26px; border-radius: 7px; }
-  .links { display: flex; align-items: center; gap: 4px; }
-  .links a.l { padding: 8px 14px; border-radius: 999px; font-size: 14px; color: var(--muted); transition: color .2s, background .2s; }
+  .links { display: flex; align-items: center; gap: 2px; }
+  .links a.l { padding: 8px 13px; border-radius: 999px; font-size: 14px; color: var(--muted); transition: color .2s, background .2s; }
   .links a.l:hover { color: var(--text); background: rgba(255,255,255,.05); }
 
-  /* buttons */
-  .btn {
-    display: inline-flex; align-items: center; gap: 9px; height: 46px; padding: 0 22px; border-radius: 999px;
-    font-weight: 600; font-size: 15px; letter-spacing: -.01em; border: 1px solid var(--line-2);
-    background: var(--surface-2); transition: transform .25s var(--ease), background .2s, border-color .2s, box-shadow .25s;
-  }
-  .btn:hover { transform: translateY(-1px); border-color: rgba(255,255,255,.2); }
+  .btn { display: inline-flex; align-items: center; justify-content: center; gap: 9px; height: 48px; padding: 0 22px; border-radius: 999px;
+         font-weight: 600; font-size: 15px; border: 1px solid var(--line-2); background: var(--surface-2); white-space: nowrap;
+         transition: transform .25s var(--ease), background .2s, box-shadow .25s; }
+  .btn:hover { transform: translateY(-1px); }
   .btn.primary { background: #fff; color: #0b0a0f; border-color: #fff; }
-  .btn.primary:hover { box-shadow: 0 8px 30px rgba(125,92,250,.35); }
-  .btn.small { height: 38px; padding: 0 16px; font-size: 14px; }
+  .btn.primary:hover { box-shadow: 0 10px 34px rgba(125,92,250,.4); }
+  .btn.small { height: 38px; padding: 0 15px; font-size: 14px; }
   .btn svg { width: 17px; height: 17px; }
 
-  /* hero */
-  header { position: relative; padding: 170px 0 90px; text-align: center; }
-  header .wrap { position: relative; z-index: 1; }
-  .badge {
-    display: inline-flex; align-items: center; gap: 8px; padding: 6px 14px 6px 6px; border-radius: 999px;
-    border: 1px solid var(--line-2); background: rgba(255,255,255,.03); font-size: 13px; color: var(--muted);
-  }
+  /* ---------- hero ---------- */
+  header.hero { position: relative; padding: 140px 0 40px; text-align: center; }
+  .glow { position: absolute; inset: 0 0 auto 0; height: 900px; pointer-events: none;
+          background: radial-gradient(640px 380px at 50% 18%, rgba(125,92,250,.24), transparent 70%); }
+  .badge { display: inline-flex; align-items: center; gap: 8px; padding: 6px 14px 6px 6px; border-radius: 999px;
+           border: 1px solid var(--line-2); background: rgba(255,255,255,.03); font-size: 13px; color: var(--muted); }
   .badge b { background: var(--accent); color: #fff; font-weight: 600; font-size: 12px; padding: 3px 9px; border-radius: 999px; }
-  .appicon { display: block; width: 92px; height: 92px; border-radius: 22px; margin: 0 auto 28px; box-shadow: 0 20px 60px rgba(125,92,250,.35); }
-  h1 {
-    font-size: clamp(40px, 7vw, 76px); line-height: 1.02; letter-spacing: -.045em; font-weight: 700;
-    margin: 30px auto 0; max-width: 860px;
-  }
-  h1 span { color: var(--muted); }
-  .lead { color: var(--muted); font-size: 18px; max-width: 560px; margin: 22px auto 0; }
-  .cta { display: flex; gap: 10px; justify-content: center; flex-wrap: wrap; margin-top: 34px; }
-  .meta { display: flex; gap: 18px; justify-content: center; flex-wrap: wrap; margin-top: 22px; color: var(--muted); font-size: 13px; }
+  h1 { font-size: clamp(38px, 7.2vw, 78px); line-height: 1.02; letter-spacing: -.045em; font-weight: 700; margin: 22px auto 0; max-width: 900px; }
+  h1 em { font-style: normal; background: linear-gradient(90deg, #b9a6ff, #7D5CFA); -webkit-background-clip: text; background-clip: text; color: transparent; }
+  .lead { color: var(--muted); font-size: clamp(16px, 2.2vw, 19px); max-width: 640px; margin: 20px auto 0; }
+  .cta { display: flex; gap: 10px; justify-content: center; flex-wrap: wrap; margin-top: 30px; }
+  .meta { display: flex; gap: 18px; justify-content: center; flex-wrap: wrap; margin-top: 18px; color: var(--muted); font-size: 13px; }
   .meta span { display: inline-flex; align-items: center; gap: 6px; }
-  .meta svg { width: 15px; height: 15px; opacity: .8; }
+  .meta svg { width: 15px; height: 15px; opacity: .85; }
 
-  /* sections */
+  /* ---------- the app mock (editor) ---------- */
+  .stage-wrap { position: relative; margin: 56px auto 0; max-width: 1080px; }
+  .win { border-radius: 16px; border: 1px solid var(--line-2); background: #0a090d; overflow: hidden;
+         box-shadow: 0 40px 120px rgba(0,0,0,.6), 0 0 0 1px rgba(255,255,255,.02); text-align: left; }
+  .titlebar { height: 34px; display: flex; align-items: center; gap: 7px; padding: 0 12px; border-bottom: 1px solid var(--line); background: #0d0c11; }
+  .titlebar i { width: 11px; height: 11px; border-radius: 50%; background: #3a3842; }
+  .titlebar i:nth-child(1) { background: #ff5f57; } .titlebar i:nth-child(2) { background: #febc2e; } .titlebar i:nth-child(3) { background: #28c840; }
+  .titlebar .t { flex: 1; text-align: center; font-size: 12px; color: var(--muted); margin-right: 50px; }
+  .editor { display: grid; grid-template-columns: 58px 210px 1fr; grid-template-rows: 1fr auto; min-height: 520px; }
+  .rail { grid-row: 1 / 3; border-right: 1px solid var(--line); padding: 10px 6px; display: flex; flex-direction: column; gap: 4px; }
+  .rail div { display: flex; flex-direction: column; align-items: center; gap: 3px; padding: 7px 0; border-radius: 9px; font-size: 9px; color: var(--muted); }
+  .rail div.on { background: var(--accent-soft); color: var(--accent-2); }
+  .rail svg { width: 17px; height: 17px; }
+  .panel { border-right: 1px solid var(--line); padding: 14px 12px; display: flex; flex-direction: column; gap: 12px; }
+  .panel h4 { font-size: 12px; font-weight: 600; display: flex; align-items: center; gap: 6px; }
+  .panel h4 svg { width: 14px; height: 14px; color: var(--accent-2); }
+  .tiles { display: grid; grid-template-columns: repeat(3, 1fr); gap: 5px; }
+  .tiles span { aspect-ratio: 1.3; border-radius: 6px; border: 1px solid var(--line); }
+  .tiles span.on { outline: 1.5px solid var(--accent); }
+  .sl { font-size: 10.5px; color: #c9c4d6; }
+  .sl .row { display: flex; justify-content: space-between; color: var(--muted); }
+  .sl .trk { height: 4px; border-radius: 4px; background: rgba(255,255,255,.12); margin-top: 6px; position: relative; }
+  .sl .trk b { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 4px; background: var(--accent); }
+  .sl .trk b::after { content: ""; position: absolute; right: -6px; top: -4px; width: 12px; height: 12px; border-radius: 50%; background: #fff; }
+  .main { display: flex; flex-direction: column; min-width: 0; }
+  .toolbar { display: flex; align-items: center; justify-content: space-between; padding: 10px 14px; gap: 8px; }
+  .toolbar .pill { font-size: 11px; color: var(--muted); padding: 5px 10px; border-radius: 999px; border: 1px solid var(--line); }
+  .toolbar .acts { display: flex; gap: 6px; }
+  .toolbar .acts span { font-size: 11px; font-weight: 600; padding: 6px 12px; border-radius: 999px; }
+  .acts .share { background: var(--accent-soft); color: var(--accent-2); }
+  .acts .export { background: var(--accent); color: #fff; }
+  .canvas-box { flex: 1; display: flex; align-items: center; justify-content: center; padding: 6px 18px 14px; min-height: 0; }
+  .canvas { position: relative; width: 100%; max-width: 700px; aspect-ratio: 16 / 9; border-radius: 10px; overflow: hidden;
+            background: radial-gradient(70% 90% at 15% 20%, #6b3fd8 0%, transparent 60%), radial-gradient(60% 80% at 90% 90%, #c44fd6 0%, transparent 55%), linear-gradient(135deg, #1b1035, #0d0a1c); }
+  .screen { position: absolute; left: 8%; top: 9%; width: 84%; height: 82%; border-radius: 8px; overflow: hidden; background: #f6f6fa;
+            box-shadow: 0 18px 40px rgba(0,0,0,.45); animation: zoom 9s var(--ease) infinite; transform-origin: 72% 38%; }
+  @keyframes zoom { 0%, 18% { transform: scale(1); } 30%, 62% { transform: scale(1.75); } 76%, 100% { transform: scale(1); } }
+  /* a little SaaS dashboard inside the recording */
+  .app { position: absolute; inset: 0; display: grid; grid-template-columns: 22% 1fr; }
+  .app .side { background: #ececf3; padding: 8% 10%; display: flex; flex-direction: column; gap: 6%; }
+  .app .side i { height: 6%; border-radius: 3px; background: #d6d5e2; } .app .side i:first-child { background: #7D5CFA; width: 60%; }
+  .app .body { padding: 5% 6%; display: flex; flex-direction: column; gap: 5%; }
+  .app .top { display: flex; justify-content: space-between; align-items: center; }
+  .app .top i { height: 9px; width: 34%; border-radius: 4px; background: #1d1b26; }
+  .app .top u { height: 14px; width: 18%; border-radius: 4px; background: #7D5CFA; text-decoration: none; }
+  .kpis { display: grid; grid-template-columns: repeat(3, 1fr); gap: 5%; }
+  .kpis span { height: 34px; border-radius: 6px; background: #fff; border: 1px solid #e3e2ec; position: relative; }
+  .kpis span::after { content: ""; position: absolute; left: 12%; bottom: 22%; width: 50%; height: 7px; border-radius: 3px; background: #1d1b26; opacity: .8; }
+  .chart { flex: 1; border-radius: 8px; background: #fff; border: 1px solid #e3e2ec; display: flex; align-items: flex-end; gap: 4%; padding: 5% 6%; }
+  .chart b { flex: 1; border-radius: 3px 3px 0 0; background: #cfc4ff; } .chart b:nth-child(5) { background: #7D5CFA; }
+  .cursor { position: absolute; width: 18px; height: 18px; z-index: 3; animation: move 9s var(--ease) infinite; filter: drop-shadow(0 2px 3px rgba(0,0,0,.35)); }
+  @keyframes move { 0% { left: 30%; top: 70%; } 22% { left: 70%; top: 37%; } 30% { left: 71%; top: 37%; } 55% { left: 66%; top: 45%; } 75% { left: 40%; top: 60%; } 100% { left: 30%; top: 70%; } }
+  .ripple { position: absolute; left: 71%; top: 37%; width: 28px; height: 28px; margin: -14px 0 0 -14px; border-radius: 50%;
+            border: 2px solid rgba(255,255,255,.9); opacity: 0; z-index: 2; animation: ripple 9s infinite; }
+  @keyframes ripple { 0%, 24% { opacity: 0; transform: scale(.4); } 26% { opacity: .9; } 34% { opacity: 0; transform: scale(1.4); } 100% { opacity: 0; } }
+  .bubble { position: absolute; right: 4%; bottom: 6%; width: 19%; aspect-ratio: 1; border-radius: 50%; overflow: hidden; z-index: 4;
+            background: linear-gradient(160deg, #e8dccd, #c9b49b); border: 2px solid rgba(255,255,255,.85); box-shadow: 0 10px 30px rgba(0,0,0,.4); }
+  .bubble svg { width: 100%; height: 100%; }
+  .timeline { grid-column: 2 / 4; border-top: 1px solid var(--line); padding: 10px 14px 12px; position: relative; overflow: hidden; }
+  .ruler { display: flex; justify-content: space-between; font-size: 9px; color: #5c5868; font-variant-numeric: tabular-nums; padding: 0 2px 6px; }
+  .clip { height: 38px; border-radius: 8px; border: 1px solid rgba(155,130,255,.55); background:
+          repeating-linear-gradient(90deg, transparent 0 5px, rgba(185,166,255,.55) 5px 6px), linear-gradient(#2a2145, #2a2145);
+          background-size: 100% 46%, 100% 100%; background-position: 0 50%, 0 0; background-repeat: repeat-x, no-repeat; }
+  .zooms { position: relative; height: 26px; margin-top: 6px; }
+  .zooms span { position: absolute; top: 0; height: 26px; border-radius: 7px; background: linear-gradient(90deg, #7D5CFA, #6a4be0); font-size: 10px;
+                font-weight: 600; display: flex; align-items: center; justify-content: center; color: #fff; }
+  .playhead { position: absolute; top: 4px; bottom: 6px; width: 2px; background: #b9a6ff; left: 14px; animation: play 9s linear infinite; }
+  .playhead::before { content: ""; position: absolute; top: -2px; left: -5px; width: 12px; height: 12px; border-radius: 50%; background: #b9a6ff; }
+  @keyframes play { from { left: 14px; } to { left: calc(100% - 16px); } }
+
+  /* floating callouts on the hero mock */
+  .callout { position: absolute; display: flex; align-items: center; gap: 8px; padding: 8px 12px; border-radius: 12px; font-size: 12.5px; font-weight: 600;
+             background: rgba(19,18,24,.85); border: 1px solid var(--line-2); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px);
+             box-shadow: 0 12px 30px rgba(0,0,0,.45); }
+  .callout i { width: 22px; height: 22px; border-radius: 7px; background: var(--accent-soft); display: grid; place-items: center; color: var(--accent-2); font-style: normal; }
+  .callout i svg { width: 13px; height: 13px; }
+  .c1 { left: -40px; top: 420px; } .c2 { right: -18px; top: 230px; } .c3 { left: 12%; bottom: -18px; }
+
+  /* ---------- sections ---------- */
   section { padding: 90px 0; }
-  .eyebrow { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 600; color: var(--accent-2); letter-spacing: .02em; }
-  h2 { font-size: clamp(30px, 4.4vw, 46px); letter-spacing: -.035em; line-height: 1.08; font-weight: 700; margin-top: 12px; }
-  .sub { color: var(--muted); font-size: 17px; margin-top: 12px; max-width: 520px; }
-  .head { text-align: center; display: flex; flex-direction: column; align-items: center; margin-bottom: 48px; }
-  .head .sub { margin-left: auto; margin-right: auto; }
+  .eyebrow { font-size: 13px; font-weight: 600; color: var(--accent-2); }
+  h2 { font-size: clamp(28px, 4.6vw, 48px); letter-spacing: -.035em; line-height: 1.08; font-weight: 700; margin-top: 10px; }
+  .sub { color: var(--muted); font-size: 17px; margin-top: 12px; max-width: 560px; }
+  .head { text-align: center; display: flex; flex-direction: column; align-items: center; margin-bottom: 44px; }
 
-  /* bento */
-  .bento { display: grid; grid-template-columns: repeat(6, 1fr); gap: 14px; }
-  .card {
-    position: relative; overflow: hidden; border-radius: var(--radius); padding: 26px;
-    background: linear-gradient(180deg, var(--surface-2), var(--surface)); border: 1px solid var(--line);
-    transition: border-color .3s, transform .4s var(--ease);
-  }
-  .card:hover { border-color: var(--line-2); transform: translateY(-2px); }
-  .card.w3 { grid-column: span 3; } .card.w2 { grid-column: span 2; } .card.w4 { grid-column: span 4; }
-  .ic {
-    width: 40px; height: 40px; border-radius: 12px; display: grid; place-items: center; margin-bottom: 18px;
-    background: rgba(125,92,250,.12); border: 1px solid rgba(125,92,250,.25); color: var(--accent-2);
-  }
+  /* use cases */
+  .uses { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; }
+  .use { padding: 22px; border-radius: 18px; background: linear-gradient(180deg, var(--surface-2), var(--surface)); border: 1px solid var(--line);
+         transition: border-color .3s, transform .4s var(--ease); }
+  .use:hover { border-color: var(--line-2); transform: translateY(-2px); }
+  .ic { width: 40px; height: 40px; border-radius: 12px; display: grid; place-items: center; margin-bottom: 16px;
+        background: var(--accent-soft); border: 1px solid rgba(125,92,250,.25); color: var(--accent-2); }
   .ic svg { width: 20px; height: 20px; }
-  .card h3 { font-size: 17px; font-weight: 650; letter-spacing: -.02em; }
-  .card p { color: var(--muted); font-size: 14.5px; margin-top: 6px; }
-  .card.feature { min-height: 250px; display: flex; flex-direction: column; justify-content: flex-end; }
-  .card.feature::before {
-    content: ""; position: absolute; inset: 0;
-    background: radial-gradient(420px 220px at 80% 0%, rgba(125,92,250,.18), transparent 70%);
-  }
-  .card.feature > * { position: relative; }
+  .use h3 { font-size: 16.5px; letter-spacing: -.02em; }
+  .use p { color: var(--muted); font-size: 14.5px; margin-top: 6px; }
+  .strip { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin-top: 26px; }
+  .strip span { font-size: 13px; color: #c9c4d6; padding: 7px 13px; border-radius: 999px; border: 1px solid var(--line); background: rgba(255,255,255,.02); }
+
+  /* feature rows */
+  .feature { display: grid; grid-template-columns: 1fr 1.1fr; gap: 56px; align-items: center; padding: 44px 0; }
+  .feature.flip .copy { order: 2; }
+  .feature h3 { font-size: clamp(24px, 3.4vw, 34px); letter-spacing: -.03em; line-height: 1.12; margin-top: 10px; }
+  .feature p { color: var(--muted); font-size: 16px; margin-top: 12px; max-width: 470px; }
+  .ticks { list-style: none; padding: 0; margin-top: 18px; display: grid; gap: 9px; }
+  .ticks li { display: flex; gap: 10px; font-size: 14.5px; color: #d6d2e2; }
+  .ticks li::before { content: ""; flex: 0 0 18px; height: 18px; border-radius: 6px; margin-top: 2px;
+                      background: var(--accent-soft) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%239b82ff' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 12l5 5 9-10'/%3E%3C/svg%3E") center/12px no-repeat; }
+  .shot { border-radius: 18px; border: 1px solid var(--line-2); background: linear-gradient(180deg, var(--surface-2), var(--surface)); padding: 18px;
+          position: relative; overflow: hidden; min-height: 320px; display: flex; align-items: center; justify-content: center; }
+  .shot::before { content: ""; position: absolute; inset: 0; background: radial-gradient(420px 240px at 70% 0%, rgba(125,92,250,.16), transparent 70%); pointer-events: none; }
+  .shot > * { position: relative; }
+
+  /* mini: zoom */
+  .mini-canvas { width: 100%; max-width: 460px; aspect-ratio: 16/9; border-radius: 12px; overflow: hidden; position: relative;
+                 background: radial-gradient(70% 90% at 15% 20%, #6b3fd8 0%, transparent 60%), linear-gradient(135deg, #1b1035, #0d0a1c); }
+  .mini-canvas .screen { animation-duration: 7s; }
+  .mini-canvas .cursor { animation-duration: 7s; } .mini-canvas .ripple { animation-duration: 7s; }
+
+  /* mini: camera shapes + vertical */
+  .shapes { display: flex; gap: 14px; align-items: flex-end; justify-content: center; flex-wrap: wrap; }
+  .shape { background: linear-gradient(160deg, #e8dccd, #c9b49b); border: 2px solid rgba(255,255,255,.8); overflow: hidden; }
+  .shape svg { width: 100%; height: 100%; }
+  .phone { width: 150px; aspect-ratio: 9/16; border-radius: 22px; border: 6px solid #22202b; background: linear-gradient(180deg, #1b1035, #0d0a1c);
+           display: flex; flex-direction: column; gap: 6px; padding: 10px 8px; box-shadow: 0 20px 50px rgba(0,0,0,.5); }
+  .phone .ps { aspect-ratio: 16/10; border-radius: 6px; background: #f6f6fa; position: relative; overflow: hidden; }
+  .phone .pc { flex: 1; border-radius: 10px; background: linear-gradient(160deg, #e8dccd, #c9b49b); overflow: hidden; }
+  .phone .pc svg { width: 100%; height: 100%; }
+
+  /* mini: transcript */
+  .tx { width: 100%; max-width: 460px; background: #0b0a0f; border: 1px solid var(--line); border-radius: 14px; padding: 16px; font-size: 14.5px; line-height: 2; color: #d6d2e2; }
+  .tx s { color: #6f6a7c; text-decoration-color: #9b82ff; text-decoration-thickness: 2px; }
+  .tx mark { background: rgba(125,92,250,.35); color: #fff; border-radius: 5px; padding: 1px 4px; }
+  .tx .bar { display: flex; gap: 6px; margin-bottom: 10px; }
+  .tx .bar span { font-size: 11.5px; font-weight: 600; padding: 4px 10px; border-radius: 999px; border: 1px solid var(--line-2); color: #c9c4d6; }
+  .tx .bar span.on { background: var(--accent); border-color: var(--accent); color: #fff; }
+
+  /* mini: looks + voice */
+  .looks { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; width: 100%; max-width: 420px; }
+  .look { border-radius: 10px; padding: 6px; background: rgba(255,255,255,.03); border: 1px solid var(--line); font-size: 11px; text-align: center; color: #c9c4d6; }
+  .look.on { border-color: var(--accent); background: var(--accent-soft); }
+  .look div { height: 34px; border-radius: 6px; margin-bottom: 5px; display: flex; overflow: hidden; }
+  .look div i { flex: 1; }
+  .wave { display: flex; align-items: center; gap: 3px; height: 54px; margin-top: 14px; width: 100%; max-width: 420px; }
+  .wave b { flex: 1; border-radius: 2px; background: #5a5568; }
+  .wave.after b { background: var(--accent-2); }
+  .wlabel { font-size: 11.5px; color: var(--muted); margin-top: 6px; width: 100%; max-width: 420px; display: flex; justify-content: space-between; }
+
+  /* mini: share */
+  .chat { width: 100%; max-width: 340px; background: #0b141a; border-radius: 18px; padding: 16px; border: 1px solid var(--line); }
+  .msg { margin-left: auto; max-width: 92%; background: #1f6b4f; border-radius: 12px 12px 4px 12px; padding: 6px; }
+  .card { background: rgba(0,0,0,.22); border-radius: 9px; overflow: hidden; }
+  .card .thumb { aspect-ratio: 16/9; position: relative; background: radial-gradient(70% 90% at 15% 20%, #6b3fd8 0%, transparent 60%), linear-gradient(135deg, #1b1035, #0d0a1c); }
+  .card .thumb .s { position: absolute; left: 10%; top: 12%; width: 80%; height: 76%; border-radius: 5px; background: #f6f6fa; }
+  .card .thumb .pb { position: absolute; left: 50%; top: 50%; width: 38px; height: 38px; margin: -19px 0 0 -19px; border-radius: 50%; background: rgba(125,92,250,.95); display: grid; place-items: center; }
+  .card .thumb .pb svg { width: 15px; height: 15px; color: #fff; margin-left: 2px; }
+  .card .ct { padding: 8px 10px; }
+  .card .ct b { display: block; font-size: 13px; } .card .ct span { font-size: 11.5px; color: #a8c7b9; }
+  .msg .lnk { font-size: 12.5px; color: #d7f1e6; text-decoration: underline; padding: 6px 4px 2px; word-break: break-all; }
+  .msg .tm { font-size: 10px; color: #a8c7b9; text-align: right; padding: 0 4px; }
 
   /* steps */
-  .steps { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; }
+  .steps { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
+  .step { padding: 24px; border-radius: 18px; border: 1px solid var(--line); background: linear-gradient(180deg, var(--surface-2), var(--surface)); }
   .step .n { font-size: 13px; font-weight: 600; color: var(--accent-2); }
-  .step h3 { margin-top: 10px; }
-  code { font-family: ui-monospace, "SF Mono", Menlo, monospace; font-size: 12.5px; background: rgba(255,255,255,.06);
-    border: 1px solid var(--line); padding: 2px 6px; border-radius: 6px; color: #d9d2ff; word-break: break-all; }
+  .step h3 { font-size: 18px; margin-top: 8px; letter-spacing: -.02em; }
+  .step p { color: var(--muted); font-size: 14.5px; margin-top: 6px; }
+  .kbd { display: inline-block; font-size: 12px; padding: 1px 7px; border-radius: 6px; border: 1px solid var(--line-2); background: rgba(255,255,255,.04); color: #e4e0ee; }
 
-  /* final cta */
-  .final { text-align: center; border-radius: 28px; padding: 64px 24px; border: 1px solid var(--line);
-    background: radial-gradient(500px 240px at 50% 0%, rgba(125,92,250,.2), transparent 70%), var(--surface); }
+  /* why */
+  .why { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; }
+  .why div { padding: 20px; border-radius: 16px; border: 1px solid var(--line); background: rgba(255,255,255,.015); }
+  .why b { display: block; font-size: 15px; margin-top: 12px; } .why p { color: var(--muted); font-size: 14px; margin-top: 4px; }
 
-  footer { padding: 40px 0 50px; color: var(--muted); font-size: 13.5px; }
+  /* faq */
+  .faq { max-width: 760px; margin: 0 auto; display: grid; gap: 10px; }
+  details { border: 1px solid var(--line); border-radius: 14px; background: var(--surface); padding: 0 18px; }
+  summary { cursor: pointer; list-style: none; padding: 16px 0; font-weight: 600; font-size: 15.5px; display: flex; justify-content: space-between; gap: 12px; }
+  summary::-webkit-details-marker { display: none; }
+  summary::after { content: "+"; color: var(--accent-2); font-size: 20px; line-height: 1; transition: transform .25s var(--ease); }
+  details[open] summary::after { transform: rotate(45deg); }
+  details p { color: var(--muted); font-size: 14.5px; padding-bottom: 16px; }
+  code { font-family: ui-monospace, "SF Mono", Menlo, monospace; font-size: 12.5px; background: rgba(255,255,255,.06); border: 1px solid var(--line);
+         padding: 2px 6px; border-radius: 6px; color: #d9d2ff; word-break: break-all; }
+
+  .final { text-align: center; border-radius: 28px; padding: 64px 22px; border: 1px solid var(--line);
+           background: radial-gradient(520px 260px at 50% 0%, rgba(125,92,250,.22), transparent 70%), var(--surface); }
+  footer { padding: 36px 0 46px; color: var(--muted); font-size: 13.5px; }
   footer .wrap { display: flex; justify-content: space-between; align-items: center; gap: 16px; flex-wrap: wrap; }
-  footer .fl { display: flex; gap: 18px; }
+  footer .fl { display: flex; gap: 18px; flex-wrap: wrap; }
   footer a:hover { color: var(--text); }
 
-  /* smooth reveal */
   .reveal { opacity: 0; transform: translateY(18px); transition: opacity .9s var(--ease), transform .9s var(--ease); }
   .reveal.in { opacity: 1; transform: none; }
-  @media (prefers-reduced-motion: reduce) { .reveal { opacity: 1; transform: none; transition: none; } html { scroll-behavior: auto; } }
-
-  @media (max-width: 860px) {
-    .bento { grid-template-columns: 1fr 1fr; }
-    .card.w3, .card.w2, .card.w4 { grid-column: span 2; }
-    .steps { grid-template-columns: 1fr; }
-    .links a.l { display: none; }
-    header { padding-top: 140px; }
+  @media (prefers-reduced-motion: reduce) {
+    .reveal { opacity: 1; transform: none; transition: none; }
+    .screen, .cursor, .ripple, .playhead { animation: none !important; }
   }
-  @media (max-width: 520px) {
-    .bento { grid-template-columns: 1fr; }
-    .card.w3, .card.w2, .card.w4 { grid-column: span 1; }
-    .btn { width: 100%; justify-content: center; }
-    .links .btn { width: auto; }
+
+  /* ---------- tablet ---------- */
+  @media (max-width: 960px) {
+    .editor { grid-template-columns: 52px 1fr; }
+    .panel { display: none; }
+    .timeline { grid-column: 2 / 3; }
+    .uses { grid-template-columns: 1fr 1fr; }
+    .why { grid-template-columns: 1fr 1fr; }
+    .feature { grid-template-columns: 1fr; gap: 26px; padding: 30px 0; }
+    .feature.flip .copy { order: 0; }
+    .callout { display: none; }
+  }
+  /* ---------- phone ---------- */
+  @media (max-width: 600px) {
+    .wrap { padding: 0 16px; }
+    nav { padding: 6px 6px 6px 12px; }
+    .links a.l { display: none; }
+    header.hero { padding-top: 112px; }
+    .cta .btn { width: 100%; }
+    .stage-wrap { margin-top: 36px; }
+    .win { border-radius: 12px; }
+    .titlebar { height: 26px; } .titlebar i { width: 8px; height: 8px; } .titlebar .t { font-size: 10px; margin-right: 30px; }
+    .editor { grid-template-columns: 1fr; min-height: 0; }
+    .rail { display: none; }
+    .timeline { grid-column: 1 / 2; padding: 8px 10px 10px; }
+    .toolbar { padding: 8px 10px; } .toolbar .pill { display: none; }
+    .canvas-box { padding: 2px 10px 10px; }
+    .clip { height: 28px; } .zooms, .zooms span { height: 20px; } .zooms span { font-size: 8.5px; }
+    section { padding: 64px 0; }
+    .uses, .why, .steps { grid-template-columns: 1fr; }
+    .shot { min-height: 0; padding: 14px; }
+    .phone { width: 120px; }
+    .tx { font-size: 13.5px; }
   }
 </style>
 </head>
 <body>
 
-<!-- icon set (lucide-style line icons) -->
+<!-- line icons -->
 <svg width="0" height="0" style="position:absolute" aria-hidden="true">
   <symbol id="apple" viewBox="0 0 24 24"><path fill="currentColor" d="M16.37 12.8c-.02-2.3 1.88-3.4 1.97-3.46-1.07-1.57-2.74-1.79-3.33-1.81-1.42-.14-2.77.84-3.49.84-.72 0-1.83-.82-3.01-.8-1.55.02-2.98.9-3.78 2.29-1.61 2.8-.41 6.94 1.16 9.21.77 1.11 1.68 2.36 2.88 2.31 1.16-.05 1.6-.75 3-.75s1.79.75 3.01.72c1.25-.02 2.04-1.13 2.8-2.25.88-1.29 1.24-2.54 1.26-2.6-.03-.01-2.42-.93-2.47-3.7zM14.1 6.02c.64-.78 1.07-1.85.95-2.92-.92.04-2.03.61-2.69 1.38-.59.68-1.11 1.77-.97 2.82 1.03.08 2.07-.52 2.71-1.28z"/></symbol>
   <symbol id="github" viewBox="0 0 24 24"><path fill="currentColor" d="M12 .5a11.5 11.5 0 0 0-3.64 22.41c.58.11.79-.25.79-.56v-2c-3.2.7-3.88-1.37-3.88-1.37-.52-1.33-1.28-1.69-1.28-1.69-1.05-.71.08-.7.08-.7 1.16.08 1.77 1.19 1.77 1.19 1.03 1.77 2.7 1.26 3.36.96.1-.75.4-1.26.73-1.55-2.55-.29-5.24-1.28-5.24-5.69 0-1.26.45-2.29 1.19-3.1-.12-.29-.52-1.46.11-3.05 0 0 .97-.31 3.17 1.18a11 11 0 0 1 5.77 0c2.2-1.49 3.17-1.18 3.17-1.18.63 1.59.23 2.76.11 3.05.74.81 1.19 1.84 1.19 3.1 0 4.42-2.7 5.39-5.26 5.68.41.36.78 1.06.78 2.14v3.17c0 .31.21.68.8.56A11.5 11.5 0 0 0 12 .5z"/></symbol>
-  <g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-    <symbol id="i-zoom" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M21 21l-4.3-4.3M11 8v6M8 11h6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></symbol>
-    <symbol id="i-cursor" viewBox="0 0 24 24"><path d="M5 3l14 7-6 2-2 6z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></symbol>
-    <symbol id="i-camera" viewBox="0 0 24 24"><rect x="2.5" y="6" width="13" height="12" rx="3" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M15.5 10.5l6-3.5v10l-6-3.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></symbol>
-    <symbol id="i-text" viewBox="0 0 24 24"><path d="M4 6h16M4 12h10M4 18h7M17 15l4 4M21 15l-4 4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></symbol>
-    <symbol id="i-wave" viewBox="0 0 24 24"><path d="M3 12h2M7 8v8M11 5v14M15 9v6M19 7v10M21 12h0" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></symbol>
-    <symbol id="i-color" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M12 3a9 9 0 0 0 0 18z" fill="currentColor" opacity=".5"/></symbol>
-    <symbol id="i-layout" viewBox="0 0 24 24"><rect x="6" y="2.5" width="12" height="19" rx="2.5" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M6 11h12" fill="none" stroke="currentColor" stroke-width="1.8"/></symbol>
-    <symbol id="i-link" viewBox="0 0 24 24"><path d="M10 14a4.5 4.5 0 0 0 6.4 0l3-3a4.5 4.5 0 0 0-6.4-6.4l-1 1M14 10a4.5 4.5 0 0 0-6.4 0l-3 3a4.5 4.5 0 0 0 6.4 6.4l1-1" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></symbol>
-    <symbol id="i-folder" viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></symbol>
-    <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 4v11M7 10l5 5 5-5M5 20h14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></symbol>
-    <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 3l8 3v6c0 4.5-3.4 8.1-8 9-4.6-.9-8-4.5-8-9V6z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></symbol>
-    <symbol id="i-chip" viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="2" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M9 2v4M15 2v4M9 18v4M15 18v4M2 9h4M2 15h4M18 9h4M18 15h4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></symbol>
-    <symbol id="i-heart" viewBox="0 0 24 24"><path d="M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></symbol>
-  </g>
+  <symbol id="i-zoom" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.3-4.3M11 8v6M8 11h6"/></g></symbol>
+  <symbol id="i-cursor" viewBox="0 0 24 24"><path d="M5 3l14 7-6 2-2 6z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></symbol>
+  <symbol id="i-camera" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><rect x="2.5" y="6" width="13" height="12" rx="3"/><path d="M15.5 10.5l6-3.5v10l-6-3.5"/></g></symbol>
+  <symbol id="i-image" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M3 16l5-5 4 4 3-3 6 6"/></g></symbol>
+  <symbol id="i-text" viewBox="0 0 24 24"><path d="M4 6h16M4 12h10M4 18h7M17 15l4 4M21 15l-4 4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></symbol>
+  <symbol id="i-wave" viewBox="0 0 24 24"><path d="M3 12h2M7 8v8M11 5v14M15 9v6M19 7v10" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></symbol>
+  <symbol id="i-color" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M12 3a9 9 0 0 0 0 18z" fill="currentColor" opacity=".5"/></symbol>
+  <symbol id="i-link" viewBox="0 0 24 24"><path d="M10 14a4.5 4.5 0 0 0 6.4 0l3-3a4.5 4.5 0 0 0-6.4-6.4l-1 1M14 10a4.5 4.5 0 0 0-6.4 0l-3 3a4.5 4.5 0 0 0 6.4 6.4l1-1" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></symbol>
+  <symbol id="i-rocket" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 15c-1.5 1.5-2 5-2 5s3.5-.5 5-2"/><path d="M9 15l-3-3c1-4 5-9 13-9 0 8-5 12-9 13z"/><circle cx="14.5" cy="9.5" r="1.5"/></g></symbol>
+  <symbol id="i-play" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><rect x="2.5" y="5" width="19" height="14" rx="4"/><path d="M10 9v6l5-3z" fill="currentColor"/></g></symbol>
+  <symbol id="i-book" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M4 5a2 2 0 0 1 2-2h13v16H6a2 2 0 0 0-2 2z"/><path d="M4 21V5"/></g></symbol>
+  <symbol id="i-chat" viewBox="0 0 24 24"><path d="M4 5h16v11H9l-5 4z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></symbol>
+  <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 3l8 3v6c0 4.5-3.4 8.1-8 9-4.6-.9-8-4.5-8-9V6z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></symbol>
+  <symbol id="i-heart" viewBox="0 0 24 24"><path d="M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></symbol>
+  <symbol id="i-chip" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><rect x="6" y="6" width="12" height="12" rx="2"/><path d="M9 2v4M15 2v4M9 18v4M15 18v4M2 9h4M2 15h4M18 9h4M18 15h4"/></g></symbol>
+  <symbol id="i-bolt" viewBox="0 0 24 24"><path d="M13 2L4 14h7l-1 8 9-12h-7z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></symbol>
+  <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 4v11M7 10l5 5 5-5M5 20h14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="person" viewBox="0 0 100 100"><circle cx="50" cy="40" r="17" fill="#8a5a3c"/><path d="M33 34c2-12 32-14 34 2-6-6-26-8-34-2z" fill="#2b1d16"/><path d="M14 100c2-24 18-34 36-34s34 10 36 34z" fill="#1f1d26"/></symbol>
+  <symbol id="cursorart" viewBox="0 0 24 24"><path d="M4 2l15 9-7 1.5L8.5 20z" fill="#111" stroke="#fff" stroke-width="1.6" stroke-linejoin="round"/></symbol>
 </svg>
 
 <nav>
   <a class="brand" href="./"><img src="icon.png" alt="">Capro</a>
   <div class="links">
+    <a class="l" href="#use-cases">Use cases</a>
     <a class="l" href="#features">Features</a>
-    <a class="l" href="#install">Install</a>
+    <a class="l" href="#faq">FAQ</a>
     <a class="l" href="https://github.com/Fazinflo28/capro">GitHub</a>
     <a class="btn small primary" href="https://github.com/Fazinflo28/capro/releases/latest/download/Capro.dmg"><svg><use href="#apple"/></svg>Download</a>
   </div>
 </nav>
 
-<header>
+<header class="hero">
   <div class="glow"></div>
-  <div class="wrap">
-    <img class="appicon reveal" src="icon.png" alt="Capro app icon">
-    <a class="badge reveal" href="https://github.com/Fazinflo28/capro/releases"><b>New</b>Capro 26.02 is here</a>
-    <h1 class="reveal">Screen recordings that edit <span>themselves.</span></h1>
-    <p class="lead reveal">Record your Mac screen, camera and voice. Capro adds smooth cursor motion, auto zoom and a beautiful frame — then gives you a link to share.</p>
+  <div class="wrap" style="position:relative">
+    <a class="badge reveal" href="https://github.com/Fazinflo28/capro/releases"><b>Free</b>Open source · made for Mac</a>
+    <h1 class="reveal">Product demos that look <em>professionally edited.</em></h1>
+    <p class="lead reveal">Record your app once. Capro zooms in where you click, smooths your cursor, adds your camera and a clean background — then hands you a link to share. Built for SaaS teams, founders and creators.</p>
     <div class="cta reveal">
-      <a class="btn primary" href="https://github.com/Fazinflo28/capro/releases/latest/download/Capro.dmg"><svg><use href="#apple"/></svg>Download for Mac</a>
-      <a class="btn" href="https://github.com/Fazinflo28/capro"><svg><use href="#github"/></svg>Star on GitHub</a>
+      <a class="btn primary" href="https://github.com/Fazinflo28/capro/releases/latest/download/Capro.dmg"><svg><use href="#apple"/></svg>Download for Mac — free</a>
+      <a class="btn" href="#features"><svg><use href="#i-play"/></svg>See how it works</a>
     </div>
     <div class="meta reveal">
       <span><svg><use href="#apple"/></svg>macOS 14+</span>
       <span><svg><use href="#i-chip"/></svg>Apple silicon &amp; Intel</span>
-      <span><svg><use href="#i-heart"/></svg>Free &amp; open source</span>
+      <span><svg><use href="#i-heart"/></svg>No account, no watermark</span>
+    </div>
+
+    <!-- the Capro editor, built in HTML -->
+    <div class="stage-wrap reveal" aria-label="The Capro editor">
+      <div class="win">
+        <div class="titlebar"><i></i><i></i><i></i><div class="t">Capro — Product demo.mov</div></div>
+        <div class="editor">
+          <div class="rail">
+            <div><svg><use href="#i-image"/></svg>Background</div>
+            <div><svg><use href="#i-cursor"/></svg>Cursor</div>
+            <div><svg><use href="#i-camera"/></svg>Camera</div>
+            <div class="on"><svg><use href="#i-zoom"/></svg>Zoom</div>
+            <div><svg><use href="#i-color"/></svg>Color</div>
+            <div><svg><use href="#i-wave"/></svg>Audio</div>
+            <div><svg><use href="#i-text"/></svg>Transcript</div>
+          </div>
+          <div class="panel">
+            <h4><svg><use href="#i-zoom"/></svg>Zoom</h4>
+            <div class="sl"><div class="row"><span>Zoom level</span><span>1.8×</span></div><div class="trk"><b style="width:62%"></b></div></div>
+            <div class="sl"><div class="row"><span>Speed</span><span>Smooth</span></div><div class="trk"><b style="width:45%"></b></div></div>
+            <div class="sl"><div class="row"><span>Stay zoomed</span><span>1.5 s</span></div><div class="trk"><b style="width:30%"></b></div></div>
+            <h4 style="margin-top:4px"><svg><use href="#i-image"/></svg>Background</h4>
+            <div class="tiles">
+              <span class="on" style="background:radial-gradient(circle at 25% 25%,#6b3fd8,transparent 60%),#150d2b"></span>
+              <span style="background:linear-gradient(135deg,#ff8a5c,#c44fd6)"></span>
+              <span style="background:linear-gradient(135deg,#2bc0e4,#1e3c72)"></span>
+              <span style="background:linear-gradient(135deg,#0f2027,#2c5364)"></span>
+              <span style="background:linear-gradient(135deg,#f7d794,#f19066)"></span>
+              <span style="background:#111"></span>
+            </div>
+            <div class="sl"><div class="row"><span>Padding</span><span>8%</span></div><div class="trk"><b style="width:40%"></b></div></div>
+            <div class="sl"><div class="row"><span>Rounded corners</span><span>24</span></div><div class="trk"><b style="width:55%"></b></div></div>
+          </div>
+          <div class="main">
+            <div class="toolbar">
+              <span class="pill">16:9 · 1080p</span>
+              <div class="acts"><span class="share">Share</span><span class="export">Export</span></div>
+            </div>
+            <div class="canvas-box">
+              <div class="canvas">
+                <div class="screen">
+                  <div class="app">
+                    <div class="side"><i></i><i></i><i></i><i></i><i></i></div>
+                    <div class="body">
+                      <div class="top"><i></i><u></u></div>
+                      <div class="kpis"><span></span><span></span><span></span></div>
+                      <div class="chart"><b style="height:40%"></b><b style="height:62%"></b><b style="height:48%"></b><b style="height:70%"></b><b style="height:92%"></b><b style="height:58%"></b><b style="height:66%"></b></div>
+                    </div>
+                  </div>
+                </div>
+                <div class="ripple"></div>
+                <svg class="cursor"><use href="#cursorart"/></svg>
+                <div class="bubble"><svg><use href="#person"/></svg></div>
+              </div>
+            </div>
+          </div>
+          <div class="timeline">
+            <div class="ruler"><span>0:00</span><span>0:05</span><span>0:10</span><span>0:15</span><span>0:20</span><span>0:25</span></div>
+            <div class="clip"></div>
+            <div class="zooms"><span style="left:14%;width:22%">Zoom 1.8×</span><span style="left:52%;width:17%">Zoom 2×</span><span style="left:80%;width:12%">1.5×</span></div>
+            <div class="playhead"></div>
+          </div>
+        </div>
+      </div>
+      <div class="callout c1"><i><svg><use href="#i-zoom"/></svg></i>Auto zoom on every click</div>
+      <div class="callout c2"><i><svg><use href="#i-cursor"/></svg></i>Smooth, polished cursor</div>
+      <div class="callout c3"><i><svg><use href="#i-camera"/></svg></i>Your camera, any shape</div>
     </div>
   </div>
 </header>
 
-<section id="features">
+<section id="use-cases">
+  <div class="wrap">
+    <div class="head reveal">
+      <span class="eyebrow">Who it's for</span>
+      <h2>Made for people who explain software</h2>
+      <p class="sub">If your product lives on a screen, Capro makes showing it effortless.</p>
+    </div>
+    <div class="uses">
+      <div class="use reveal"><div class="ic"><svg><use href="#i-rocket"/></svg></div><h3>SaaS product demos</h3><p>Landing-page videos, launch clips and feature announcements that look agency-made.</p></div>
+      <div class="use reveal"><div class="ic"><svg><use href="#i-play"/></svg></div><h3>YouTube &amp; courses</h3><p>Tutorials with zooms viewers can actually read, crisp voice and vertical cuts for Shorts.</p></div>
+      <div class="use reveal"><div class="ic"><svg><use href="#i-book"/></svg></div><h3>Onboarding &amp; docs</h3><p>Help-center walkthroughs and onboarding flows your customers finish.</p></div>
+      <div class="use reveal"><div class="ic"><svg><use href="#i-chat"/></svg></div><h3>Sales &amp; async updates</h3><p>Personal demos, bug reports and changelogs shared as a link instead of a meeting.</p></div>
+    </div>
+    <div class="strip reveal"><span>Founders</span><span>Product managers</span><span>Developer advocates</span><span>Designers</span><span>Customer success</span><span>Indie hackers</span><span>Course creators</span></div>
+  </div>
+</section>
+
+<section id="features" style="padding-top:20px">
   <div class="wrap">
     <div class="head reveal">
       <span class="eyebrow">Features</span>
-      <h2>Everything a great video needs</h2>
-      <p class="sub">Record once. Capro handles the polish.</p>
+      <h2>Record once. Capro does the polish.</h2>
+      <p class="sub">Everything that usually takes an hour in a video editor happens automatically.</p>
     </div>
-    <div class="bento">
-      <div class="card w4 feature reveal">
-        <div class="ic"><svg><use href="#i-zoom"/></svg></div>
-        <h3>Auto zoom that follows you</h3>
-        <p>Zooms in where you click and glides with your cursor, easing softly into edges and corners.</p>
+
+    <div class="feature">
+      <div class="copy reveal">
+        <span class="eyebrow">Auto zoom &amp; smooth cursor</span>
+        <h3>Every click gets the spotlight</h3>
+        <p>Capro remembers where you click and glides in, follows your cursor, and eases back out. Small UI text becomes readable, even on a phone.</p>
+        <ul class="ticks"><li>Zoom level, speed and "stay zoomed" you can tune</li><li>Cursor motion styles, tilt and clean click rings</li><li>Add, move or delete zooms on the timeline</li></ul>
       </div>
-      <div class="card w2 feature reveal">
-        <div class="ic"><svg><use href="#i-cursor"/></svg></div>
-        <h3>Smooth cursor</h3>
-        <p>Natural motion, tilt and click rings.</p>
+      <div class="shot reveal">
+        <div class="mini-canvas">
+          <div class="screen"><div class="app"><div class="side"><i></i><i></i><i></i><i></i></div><div class="body"><div class="top"><i></i><u></u></div><div class="kpis"><span></span><span></span><span></span></div><div class="chart"><b style="height:40%"></b><b style="height:62%"></b><b style="height:48%"></b><b style="height:70%"></b><b style="height:92%"></b><b style="height:58%"></b></div></div></div></div>
+          <div class="ripple"></div><svg class="cursor"><use href="#cursorart"/></svg>
+        </div>
       </div>
-      <div class="card w2 reveal">
-        <div class="ic"><svg><use href="#i-camera"/></svg></div>
-        <h3>Camera bubble</h3>
-        <p>Circle, squircle, wide or tall. Built-in, DJI or iPhone.</p>
+    </div>
+
+    <div class="feature flip">
+      <div class="copy reveal">
+        <span class="eyebrow">Camera &amp; layouts</span>
+        <h3>Put a face to your product</h3>
+        <p>A camera bubble in any shape — circle, squircle, square, wide or tall — from your Mac camera, a USB webcam, a DJI action cam or your iPhone.</p>
+        <ul class="ticks"><li>16:9, 9:16, 1:1 and Mac-screen exports</li><li>Vertical split screen and freeform layouts for Reels &amp; Shorts</li><li>Camera sync for USB cameras, remembered per camera</li></ul>
       </div>
-      <div class="card w2 reveal">
-        <div class="ic"><svg><use href="#i-text"/></svg></div>
-        <h3>Edit by transcript</h3>
-        <p>Delete words from the text — the video follows.</p>
+      <div class="shot reveal">
+        <div class="shapes">
+          <div class="shape" style="width:74px;height:74px;border-radius:50%"><svg><use href="#person"/></svg></div>
+          <div class="shape" style="width:74px;height:74px;border-radius:22px"><svg><use href="#person"/></svg></div>
+          <div class="shape" style="width:110px;height:62px;border-radius:14px"><svg viewBox="-25 0 150 100"><use href="#person"/></svg></div>
+          <div class="phone">
+            <div class="ps"><div class="app"><div class="side"><i></i><i></i><i></i></div><div class="body"><div class="top"><i></i><u></u></div><div class="chart"><b style="height:50%"></b><b style="height:80%"></b><b style="height:60%"></b></div></div></div></div>
+            <div class="pc"><svg viewBox="0 0 100 130" preserveAspectRatio="xMidYMax slice"><use href="#person"/></svg></div>
+          </div>
+        </div>
       </div>
-      <div class="card w2 reveal">
-        <div class="ic"><svg><use href="#i-wave"/></svg></div>
-        <h3>Podcast voice</h3>
-        <p>Less echo and noise, clear and loud.</p>
+    </div>
+
+    <div class="feature">
+      <div class="copy reveal">
+        <span class="eyebrow">Edit by transcript</span>
+        <h3>Cut mistakes like editing a doc</h3>
+        <p>Capro writes down what you said — on your Mac, automatically. Delete a word and the video is cut to match. Remove every "um" in one click.</p>
+        <ul class="ticks"><li>Private on-device speech recognition</li><li>Restore anything you deleted</li><li>The transcript also appears under your shared video</li></ul>
       </div>
-      <div class="card w2 reveal">
-        <div class="ic"><svg><use href="#i-color"/></svg></div>
-        <h3>Color grading</h3>
-        <p>Designed looks plus highlights, shadows and more.</p>
+      <div class="shot reveal">
+        <div class="tx">
+          <div class="bar"><span class="on">Delete</span><span>Restore</span><span>Select “um” and “uh”</span></div>
+          So here's the new dashboard. <s>Um,</s> you can see all your <mark>revenue</mark> in one place, <s>uh, like,</s> and click any bar to drill in. <s>Wait, let me — </s> Exports work the same way.
+        </div>
       </div>
-      <div class="card w2 reveal">
-        <div class="ic"><svg><use href="#i-layout"/></svg></div>
-        <h3>Vertical layouts</h3>
-        <p>Split screen or centered for Reels and Shorts.</p>
+    </div>
+
+    <div class="feature flip">
+      <div class="copy reveal">
+        <span class="eyebrow">Studio sound &amp; color</span>
+        <h3>Sounds like a podcast, looks like a launch</h3>
+        <p>One switch removes room echo and background noise, evens out your levels and adds clarity. Color looks give screen and camera a consistent style.</p>
+        <ul class="ticks"><li>Voice volume boost up to +12 dB without distortion</li><li>Looks: Clean, Cinematic, Warm Film, Vivid, B&amp;W and more</li><li>Exposure, highlights, shadows, temperature and vibrance</li></ul>
       </div>
-      <div class="card w2 reveal">
-        <div class="ic"><svg><use href="#i-link"/></svg></div>
-        <h3>Share links</h3>
-        <p>Your Google Drive, a Capro watch page — like Loom.</p>
+      <div class="shot reveal" style="flex-direction:column">
+        <div class="looks">
+          <div class="look"><div><i style="background:#ddb59a"></i><i style="background:#5b93e6"></i><i style="background:#7d5cfa"></i></div>Natural</div>
+          <div class="look on"><div><i style="background:#e0b08c"></i><i style="background:#3f7fa0"></i><i style="background:#6a4fd8"></i></div>Cinematic</div>
+          <div class="look"><div><i style="background:#eab894"></i><i style="background:#8aa8c8"></i><i style="background:#9a7fe8"></i></div>Warm Film</div>
+        </div>
+        <div class="wave" id="wave-before"></div>
+        <div class="wave after" id="wave-after"></div>
+        <div class="wlabel"><span>Before: echo &amp; hiss</span><span>After: Enhance voice</span></div>
       </div>
-      <div class="card w3 reveal">
-        <div class="ic"><svg><use href="#i-folder"/></svg></div>
-        <h3>Library</h3>
-        <p>Folders, search, select all, move and rename — every recording in one place.</p>
+    </div>
+
+    <div class="feature">
+      <div class="copy reveal">
+        <span class="eyebrow">Share links</span>
+        <h3>A link that looks like your brand</h3>
+        <p>Click Share and Capro uploads to your own Google Drive and copies a short link. People see a clean watch page with a preview card in chat, speed controls and the transcript.</p>
+        <ul class="ticks"><li>Preview card with thumbnail in WhatsApp, iMessage, Slack</li><li>1× to 3× playback, copy link and download</li><li>Your files stay in your Drive — stop sharing any time</li></ul>
       </div>
-      <div class="card w3 reveal">
-        <div class="ic"><svg><use href="#i-shield"/></svg></div>
-        <h3>Private by design</h3>
-        <p>Everything stays on your Mac. Sharing uses your own Drive. No accounts, no tracking.</p>
+      <div class="shot reveal">
+        <div class="chat">
+          <div class="msg">
+            <div class="card"><div class="thumb"><div class="s"></div><div class="pb"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M7 4.5v15l13-7.5z"/></svg></div></div>
+              <div class="ct"><b>New dashboard walkthrough</b><span>Screen recording · 1:42 · Watch on Capro</span></div></div>
+            <div class="lnk">fazinflo28.github.io/capro/v/k3x9pq/</div>
+            <div class="tm">10:24 ✓✓</div>
+          </div>
+        </div>
       </div>
     </div>
   </div>
 </section>
 
-<section id="install">
+<section style="padding-top:30px">
   <div class="wrap">
-    <div class="head reveal">
-      <span class="eyebrow">Install</span>
-      <h2>Up and running in a minute</h2>
-      <p class="sub">Capro isn't on the App Store, so macOS asks you to confirm once.</p>
-    </div>
+    <div class="head reveal"><span class="eyebrow">How it works</span><h2>From idea to shared demo in minutes</h2></div>
     <div class="steps">
-      <div class="card step reveal">
-        <div class="n">01</div>
-        <h3>Download</h3>
-        <p>Get <a href="https://github.com/Fazinflo28/capro/releases/latest/download/Capro.dmg" style="color:var(--text);text-decoration:underline;text-underline-offset:3px">Capro.dmg</a> and drag Capro into Applications.</p>
-      </div>
-      <div class="card step reveal">
-        <div class="n">02</div>
-        <h3>Open Anyway</h3>
-        <p>If macOS says it can't be opened: System Settings → Privacy &amp; Security → <b style="color:var(--text)">Open Anyway</b>. Or run <code>xattr -dr com.apple.quarantine /Applications/Capro.app</code></p>
-      </div>
-      <div class="card step reveal">
-        <div class="n">03</div>
-        <h3>Allow &amp; record</h3>
-        <p>Allow Screen Recording, Microphone, Camera and Accessibility, then press ⌘⇧2.</p>
-      </div>
+      <div class="step reveal"><div class="n">01 · Record</div><h3>Press <span class="kbd">⌘⇧2</span></h3><p>Full screen or one window, with your camera, mic and Mac sound. Pause any time.</p></div>
+      <div class="step reveal"><div class="n">02 · Polish</div><h3>It's already edited</h3><p>Zooms, cursor and background are applied for you. Tweak the look, trim and cut words.</p></div>
+      <div class="step reveal"><div class="n">03 · Share</div><h3>Link or MP4</h3><p>Copy a share link, or export 1080p / 4K at up to 60 fps — 16:9, 9:16 or 1:1.</p></div>
     </div>
   </div>
 </section>
 
-<section>
+<section style="padding-top:20px">
+  <div class="wrap">
+    <div class="head reveal"><span class="eyebrow">Why Capro</span><h2>Pro results, none of the strings</h2></div>
+    <div class="why">
+      <div class="reveal"><div class="ic"><svg><use href="#i-heart"/></svg></div><b>Free forever</b><p>No subscription, no watermark, no time limits.</p></div>
+      <div class="reveal"><div class="ic"><svg><use href="#github"/></svg></div><b>Open source</b><p>MIT licensed — read the code, fork it, improve it.</p></div>
+      <div class="reveal"><div class="ic"><svg><use href="#i-shield"/></svg></div><b>Private</b><p>Recordings stay on your Mac. No account, no tracking.</p></div>
+      <div class="reveal"><div class="ic"><svg><use href="#i-bolt"/></svg></div><b>Native &amp; light</b><p>Built in Swift for macOS — fast, and easy on your battery.</p></div>
+    </div>
+  </div>
+</section>
+
+<section id="faq" style="padding-top:20px">
+  <div class="wrap">
+    <div class="head reveal"><span class="eyebrow">FAQ</span><h2>Questions</h2></div>
+    <div class="faq">
+      <details class="reveal"><summary>Is Capro really free?</summary><p>Yes. Capro is free and open source under the MIT license — no account, subscription or watermark.</p></details>
+      <details class="reveal"><summary>Which Macs does it run on?</summary><p>Any Mac with macOS 14 Sonoma or newer, on Apple silicon or Intel.</p></details>
+      <details class="reveal"><summary>macOS says Capro "can't be opened". What do I do?</summary><p>Capro isn't distributed through the App Store, so macOS asks once. Open System Settings → Privacy &amp; Security, scroll down and click <b>Open Anyway</b>. Or run <code>xattr -dr com.apple.quarantine /Applications/Capro.app</code> in Terminal.</p></details>
+      <details class="reveal"><summary>Where are my recordings stored?</summary><p>On your Mac, in Movies/Capro (you can change it). Share links upload only the video you share to your own Google Drive.</p></details>
+      <details class="reveal"><summary>Can I record vertical videos for Reels, TikTok and Shorts?</summary><p>Yes — export 9:16 with a split-screen, centered or freeform layout, with your camera in any shape.</p></details>
+      <details class="reveal"><summary>Can I use a DJI camera or my iPhone as the camera?</summary><p>Yes. USB webcams and action cams in webcam mode, and iPhone via Continuity Camera, all work.</p></details>
+    </div>
+  </div>
+</section>
+
+<section style="padding-top:10px">
   <div class="wrap">
     <div class="final reveal">
-      <h2>Make your next video beautiful.</h2>
-      <p class="sub" style="margin:12px auto 0">Free forever. Open source on GitHub.</p>
+      <h2>Your next demo, without the editing.</h2>
+      <p class="sub" style="margin:12px auto 0">Free for Mac. Takes a minute to install.</p>
       <div class="cta">
-        <a class="btn primary" href="https://github.com/Fazinflo28/capro/releases/latest/download/Capro.dmg"><svg><use href="#i-download"/></svg>Download Capro 26.02</a>
-        <a class="btn" href="https://github.com/Fazinflo28/capro"><svg><use href="#github"/></svg>View source</a>
+        <a class="btn primary" href="https://github.com/Fazinflo28/capro/releases/latest/download/Capro.dmg"><svg><use href="#i-download"/></svg>Download Capro</a>
+        <a class="btn" href="https://github.com/Fazinflo28/capro"><svg><use href="#github"/></svg>View on GitHub</a>
       </div>
     </div>
   </div>
@@ -313,27 +586,32 @@
 <footer>
   <div class="wrap">
     <a class="brand" href="./"><img src="icon.png" alt="">Capro</a>
-    <div class="fl">
-      <a href="https://github.com/Fazinflo28/capro">GitHub</a>
-      <a href="https://github.com/Fazinflo28/capro/releases">Releases</a>
-      <a href="https://github.com/Fazinflo28/capro/issues">Feedback</a>
-    </div>
+    <div class="fl"><a href="https://github.com/Fazinflo28/capro">GitHub</a><a href="https://github.com/Fazinflo28/capro/releases">Releases</a><a href="https://github.com/Fazinflo28/capro/issues">Feedback</a></div>
     <div>MIT License · © 2026</div>
   </div>
 </footer>
 
 <script>
-  // Smooth fade-in as sections scroll into view (staggered within a row).
-  const io = new IntersectionObserver((entries) => {
-    entries.forEach((e) => {
+  // sound waves for the voice demo (before: noisy / uneven, after: clean and even)
+  (function () {
+    var b = document.getElementById("wave-before"), a = document.getElementById("wave-after");
+    for (var i = 0; i < 48; i++) {
+      var speech = Math.abs(Math.sin(i * 0.55)) * 0.8 + 0.2;
+      var hb = document.createElement("b"); hb.style.height = Math.round((speech * 0.7 + Math.random() * 0.35) * 100) + "%";
+      var ha = document.createElement("b"); ha.style.height = Math.round((speech > 0.45 ? 0.62 + speech * 0.3 : 0.06) * 100) + "%";
+      b.appendChild(hb); a.appendChild(ha);
+    }
+  })();
+  // smooth fade-in while scrolling
+  var io = new IntersectionObserver(function (entries) {
+    entries.forEach(function (e) {
       if (!e.isIntersecting) return;
-      const siblings = [...e.target.parentElement.querySelectorAll(':scope > .reveal')];
-      e.target.style.transitionDelay = Math.min(siblings.indexOf(e.target), 6) * 70 + 'ms';
-      e.target.classList.add('in');
-      io.unobserve(e.target);
+      var sib = [].slice.call(e.target.parentElement.children).filter(function (x) { return x.classList.contains("reveal"); });
+      e.target.style.transitionDelay = Math.min(sib.indexOf(e.target), 5) * 70 + "ms";
+      e.target.classList.add("in"); io.unobserve(e.target);
     });
-  }, { threshold: 0.12 });
-  document.querySelectorAll('.reveal').forEach((el) => io.observe(el));
+  }, { threshold: 0.1 });
+  document.querySelectorAll(".reveal").forEach(function (el) { io.observe(el); });
 </script>
 </body>
 </html>
