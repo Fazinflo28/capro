@@ -1,0 +1,148 @@
+import AppKit
+@preconcurrency import AVFoundation
+@preconcurrency import CoreMedia
+import Foundation
+
+/// Runs the webcam. The same camera session feeds the live bubble on screen
+/// and (while recording) the camera.mov writer.
+final class CameraManager: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate {
+    static let shared = CameraManager()
+
+    let session = AVCaptureSession()
+    private let sessionQueue = DispatchQueue(label: "Capro.camera.session")
+    private let outputQueue = DispatchQueue(label: "Capro.camera.output", qos: .userInitiated)
+    private let output = AVCaptureVideoDataOutput()
+    private var currentInput: AVCaptureDeviceInput?
+
+    private let sinkLock = NSLock()
+    private var sink: ((CMSampleBuffer, CMTime) -> Void)?
+
+    private(set) var currentDeviceName: String = ""
+
+    /// Live camera picture for the preview inside the Capro window.
+    let previewLayer: AVSampleBufferDisplayLayer = {
+        let layer = AVSampleBufferDisplayLayer()
+        layer.videoGravity = .resizeAspectFill
+        layer.backgroundColor = NSColor.black.cgColor
+        return layer
+    }()
+
+    /// All cameras: built-in, USB / webcam-mode cameras (e.g. DJI Osmo Action), and iPhone (Continuity Camera).
+    static func availableCameras() -> [AVCaptureDevice] {
+        let devices = AVCaptureDevice.DiscoverySession(deviceTypes: [.builtInWideAngleCamera, .external, .continuityCamera],
+                                                       mediaType: .video,
+                                                       position: .unspecified).devices
+        // Hide Capro-irrelevant virtual cameras that show nothing (some apps install these)
+        return devices.filter { !$0.localizedName.localizedCaseInsensitiveContains("Desk View") }
+    }
+
+    enum Kind { case builtIn, iPhone, usb }
+
+    static func kind(of device: AVCaptureDevice) -> Kind {
+        if device.deviceType == .continuityCamera { return .iPhone }
+        if device.deviceType == .external { return .usb }
+        return .builtIn
+    }
+
+    /// SF Symbol for the camera list.
+    static func icon(for device: AVCaptureDevice) -> String {
+        switch kind(of: device) {
+        case .iPhone: return "iphone"
+        case .usb: return "camera"
+        case .builtIn: return "laptopcomputer"
+        }
+    }
+
+    static func subtitle(for device: AVCaptureDevice) -> String {
+        switch kind(of: device) {
+        case .iPhone: return "iPhone (Continuity Camera)"
+        case .usb: return "USB camera"
+        case .builtIn: return "Built-in"
+        }
+    }
+
+    /// Starts (or switches) the camera. Runs off the main thread; has a 10 s limit.
+    func start(device: AVCaptureDevice) async throws {
+        try await withTimeout(seconds: 10, what: "Starting the camera") {
+            try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
+                self.sessionQueue.async {
+                    do {
+                        try self.configure(device: device)
+                        if !self.session.isRunning { self.session.startRunning() }
+                        continuation.resume()
+                    } catch {
+                        continuation.resume(throwing: error)
+                    }
+                }
+            }
+        }
+    }
+
+    func stop() {
+        sessionQueue.async {
+            if self.session.isRunning { self.session.stopRunning() }
+        }
+    }
+
+    private func configure(device: AVCaptureDevice) throws {
+        session.beginConfiguration()
+        defer { session.commitConfiguration() }
+
+        if currentInput?.device.uniqueID != device.uniqueID {
+            if let currentInput { session.removeInput(currentInput) }
+            let input = try AVCaptureDeviceInput(device: device)
+            guard session.canAddInput(input) else {
+                throw RecorderError.setup("The camera \"\(device.localizedName)\" could not be used (another app may be using it).")
+            }
+            session.addInput(input)
+            currentInput = input
+            currentDeviceName = device.localizedName
+        }
+
+        if session.canSetSessionPreset(.hd1280x720) {
+            session.sessionPreset = .hd1280x720        // plenty for the bubble, much lighter than 1080p
+        } else if session.canSetSessionPreset(.high) {
+            session.sessionPreset = .high
+        }
+
+        if !session.outputs.contains(output) {
+            output.videoSettings = [kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA]
+            output.alwaysDiscardsLateVideoFrames = true
+            output.setSampleBufferDelegate(self, queue: outputQueue)
+            guard session.canAddOutput(output) else { throw RecorderError.setup("The camera output could not be added.") }
+            session.addOutput(output)
+        }
+    }
+
+    /// While a sink is set, every camera frame is passed to it (with its host-clock time).
+    func setSink(_ newSink: ((CMSampleBuffer, CMTime) -> Void)?) {
+        sinkLock.lock(); sink = newSink; sinkLock.unlock()
+    }
+
+    /// Set to false while Capro is in the background (saves work).
+    var feedsWindowPreview = true
+
+    private var lastFrameHost: Double = 0   // guarded by sinkLock
+
+    /// Waits until the camera delivers a fresh picture (true) or the time runs out (false).
+    func waitForFrame(seconds: Double) async -> Bool {
+        let asked = MouseEventLogger.hostNow()
+        let deadline = Date().addingTimeInterval(seconds)
+        while Date() < deadline {
+            sinkLock.lock(); let last = lastFrameHost; sinkLock.unlock()
+            if last >= asked - 0.5 { return true }
+            try? await Task.sleep(nanoseconds: 100_000_000)
+        }
+        return false
+    }
+
+    func captureOutput(_ output: AVCaptureOutput, didOutput sampleBuffer: CMSampleBuffer, from connection: AVCaptureConnection) {
+        let now = MouseEventLogger.hostNow()
+        sinkLock.lock(); lastFrameHost = now; sinkLock.unlock()
+        if feedsWindowPreview { ScreenPreview.show(sampleBuffer, on: previewLayer) }
+        sinkLock.lock(); let sink = self.sink; sinkLock.unlock()
+        guard let sink else { return }
+        let hostPTS = SampleTiming.toHost(sampleBuffer.presentationTimeStamp, from: session.synchronizationClock)
+        sink(sampleBuffer, hostPTS)
+    }
+}

@@ -1,0 +1,12 @@
+# Xcode
+build/
+DerivedData/
+*.xcuserstate
+xcuserdata/
+*.xcscmblueprint
+# macOS
+.DS_Store
+# Release files (built by GitHub Actions)
+*.dmg
+Capro.zip
+ProRecord.zip

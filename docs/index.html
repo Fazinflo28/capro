@@ -1,0 +1,118 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Capro — Screen Recorder for Mac</title>
+<meta name="description" content="Capro (Capture Pro) is a free, open-source screen recorder and editor for Mac: smooth cursor, auto zoom, camera bubble, transcript editing and Loom-style share links.">
+<meta property="og:title" content="Capro — Screen Recorder for Mac">
+<meta property="og:description" content="Free, open-source screen recording with auto zoom, smooth cursor, camera bubble and share links.">
+<link rel="icon" href="favicon.png">
+<style>
+  :root {
+    --bg: #050407; --panel: #0d0b12; --panel-2: #121019; --line: rgba(255,255,255,.08);
+    --text: #f4f2f8; --muted: #9a95a8; --accent: #7D5CFA; --accent-soft: rgba(125,92,250,.14);
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; background: var(--bg); color: var(--text);
+    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Inter", "Segoe UI", Roboto, sans-serif; }
+  a { color: inherit; }
+  .wrap { max-width: 1080px; margin: 0 auto; padding: 0 24px; }
+  nav { display: flex; align-items: center; justify-content: space-between; padding: 20px 0; }
+  .brand { display: flex; align-items: center; gap: 10px; font-weight: 700; letter-spacing: .2em; font-size: 14px; text-decoration: none; }
+  .brand img { width: 30px; height: 30px; border-radius: 8px; }
+  .navlinks { display: flex; gap: 22px; font-size: 14px; color: var(--muted); }
+  .navlinks a { text-decoration: none; }
+  .navlinks a:hover { color: var(--text); }
+  .hero { text-align: center; padding: 70px 0 50px; }
+  .hero img { width: 128px; height: 128px; border-radius: 28px; }
+  h1 { font-size: clamp(36px, 6vw, 60px); line-height: 1.05; margin: 26px 0 16px; letter-spacing: -.02em; }
+  h1 span { color: var(--accent); }
+  .lead { color: var(--muted); font-size: 18px; line-height: 1.55; max-width: 620px; margin: 0 auto 30px; }
+  .cta { display: flex; gap: 12px; justify-content: center; flex-wrap: wrap; }
+  .btn { display: inline-flex; align-items: center; gap: 9px; padding: 13px 22px; border-radius: 12px; font-weight: 600;
+    font-size: 15px; text-decoration: none; border: 1px solid var(--line); background: var(--panel); transition: background .15s, transform .1s; }
+  .btn:hover { background: #17141f; }
+  .btn:active { transform: scale(.98); }
+  .btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  .btn.primary:hover { background: #8d70fb; }
+  .small { color: var(--muted); font-size: 13px; margin-top: 14px; }
+  section { padding: 56px 0; }
+  h2 { font-size: 28px; margin: 0 0 8px; letter-spacing: -.01em; }
+  .sub { color: var(--muted); margin: 0 0 30px; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 14px; }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 16px; padding: 20px; }
+  .card .ic { width: 36px; height: 36px; border-radius: 10px; background: var(--accent-soft); color: var(--accent);
+    display: grid; place-items: center; font-size: 18px; margin-bottom: 12px; }
+  .card h3 { margin: 0 0 6px; font-size: 15.5px; }
+  .card p { margin: 0; color: var(--muted); font-size: 14px; line-height: 1.5; }
+  ol.steps { counter-reset: s; list-style: none; padding: 0; margin: 0; display: grid; gap: 12px; }
+  ol.steps li { counter-increment: s; background: var(--panel); border: 1px solid var(--line); border-radius: 14px;
+    padding: 16px 18px 16px 58px; position: relative; color: var(--muted); line-height: 1.5; font-size: 14.5px; }
+  ol.steps li b { color: var(--text); }
+  ol.steps li::before { content: counter(s); position: absolute; left: 18px; top: 15px; width: 26px; height: 26px;
+    border-radius: 50%; background: var(--accent); color: #fff; font-weight: 700; font-size: 13px; display: grid; place-items: center; }
+  code { background: var(--panel-2); border: 1px solid var(--line); padding: 2px 6px; border-radius: 6px; font-size: 13px; color: #d9d2ff; }
+  footer { border-top: 1px solid var(--line); color: var(--muted); font-size: 13px; padding: 28px 0 40px; display: flex;
+    justify-content: space-between; flex-wrap: wrap; gap: 10px; }
+  @media (max-width: 640px) { .navlinks { display: none; } .hero { padding-top: 40px; } }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <nav>
+    <a class="brand" href="./"><img src="icon.png" alt="">CAPRO</a>
+    <div class="navlinks">
+      <a href="#features">Features</a>
+      <a href="#install">Install</a>
+      <a id="gh-link" href="https://github.com/Fazinflo28/capro">GitHub</a>
+    </div>
+  </nav>
+
+  <div class="hero">
+    <img src="icon.png" alt="Capro app icon">
+    <h1>Beautiful screen recordings,<br><span>without the editing work.</span></h1>
+    <p class="lead">Capro (Capture Pro) records your Mac screen, camera and voice, then turns it into a polished video —
+      smooth cursor, automatic zoom on your clicks, backgrounds and a Loom-style share link. Free and open source.</p>
+    <div class="cta">
+      <a class="btn primary" id="dl" href="https://github.com/Fazinflo28/capro/releases/latest/download/Capro.dmg">⬇&nbsp; Download for Mac</a>
+      <a class="btn" href="https://github.com/Fazinflo28/capro">View source on GitHub</a>
+    </div>
+    <div class="small">macOS 14 Sonoma or newer · Apple silicon &amp; Intel · Free</div>
+  </div>
+
+  <section id="features">
+    <h2>Everything a great tutorial needs</h2>
+    <p class="sub">Record once. Capro handles the polish.</p>
+    <div class="grid">
+      <div class="card"><div class="ic">⌖</div><h3>Auto zoom</h3><p>Zooms in where you click and glides with your cursor — eases smoothly into edges and corners.</p></div>
+      <div class="card"><div class="ic">➤</div><h3>Smooth cursor</h3><p>A redrawn cursor with natural motion presets, tilt, click rings and idle hiding.</p></div>
+      <div class="card"><div class="ic">◉</div><h3>Camera bubble</h3><p>Circle, squircle, square, wide or tall. Built-in camera, USB webcams, DJI action cams or your iPhone.</p></div>
+      <div class="card"><div class="ic">✎</div><h3>Edit by transcript</h3><p>Turn your voice into text on your Mac, then delete words — the video is cut to match.</p></div>
+      <div class="card"><div class="ic">♫</div><h3>Enhance voice</h3><p>One switch removes rumble and hiss, evens out levels and makes your voice clear.</p></div>
+      <div class="card"><div class="ic">◐</div><h3>Color grading</h3><p>Looks and sliders for the screen and the camera separately.</p></div>
+      <div class="card"><div class="ic">▣</div><h3>Backgrounds &amp; frames</h3><p>Wallpapers, gradients, padding, rounded corners, shadows. 16:9, 9:16, 1:1 and more.</p></div>
+      <div class="card"><div class="ic">🔗</div><h3>Share links</h3><p>Uploads to your own Google Drive and copies a link to a Capro watch page — like Loom.</p></div>
+      <div class="card"><div class="ic">▤</div><h3>Library</h3><p>All recordings in folders, with search, multi-select, rename, move and delete.</p></div>
+    </div>
+  </section>
+
+  <section id="install">
+    <h2>Install</h2>
+    <p class="sub">Capro is not distributed through the App Store, so macOS asks you to confirm the first time.</p>
+    <ol class="steps">
+      <li><b>Download</b> <a href="https://github.com/Fazinflo28/capro/releases/latest/download/Capro.dmg">Capro.dmg</a>, open it and drag <b>Capro</b> into <b>Applications</b>.</li>
+      <li>Open Capro. If macOS says it <b>can't be opened</b>, go to <b>System Settings → Privacy &amp; Security</b>, scroll down and click <b>Open Anyway</b>.
+        (Or run <code>xattr -dr com.apple.quarantine /Applications/Capro.app</code> in Terminal.)</li>
+      <li>Allow <b>Screen Recording</b>, <b>Microphone</b>, <b>Camera</b> and <b>Accessibility</b> when Capro asks — the app shows a card with buttons for each.</li>
+      <li>Optional: for share links, connect your own Google Drive in <b>Settings → Google Drive</b> (step-by-step guide in the README).</li>
+    </ol>
+  </section>
+
+  <footer>
+    <div>Capro — open source under the MIT License.</div>
+    <div><a href="https://github.com/Fazinflo28/capro">GitHub</a> · <a href="https://github.com/Fazinflo28/capro/releases">Releases</a> · <a href="https://github.com/Fazinflo28/capro/issues">Report a problem</a></div>
+  </footer>
+</div>
+</body>
+</html>

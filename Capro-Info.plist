@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<!-- Lets macOS offer your iPhone as a camera (Continuity Camera) to Capro. -->
+	<key>NSCameraUseContinuityCameraDeviceType</key>
+	<true/>
+	<!-- Used for the editor's Transcript (on-device speech recognition of your microphone). -->
+	<key>NSSpeechRecognitionUsageDescription</key>
+	<string>Capro turns your voice into a transcript so you can delete words from your video.</string>
+</dict>
+</plist>

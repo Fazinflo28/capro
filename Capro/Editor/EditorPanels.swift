@@ -1,0 +1,989 @@
+import AppKit
+import UniformTypeIdentifiers
+import SwiftUI
+
+/// The settings panel next to the icon rail; shows the selected tab.
+struct EditorPanel: View {
+    @ObservedObject var model: EditorModel
+
+    var body: some View {
+        switch model.tab {
+        case .background: BackgroundPanel(model: model)
+        case .cursor: CursorPanel(model: model)
+        case .camera: CameraPanel(model: model)
+        case .zoom: ZoomPanel(model: model)
+        case .audio: AudioPanel(model: model)
+        case .color: ColorPanel(model: model)
+        case .transcript: TranscriptPanel(model: model)
+        }
+    }
+}
+
+// MARK: - Shared controls
+
+struct PanelHeader: View {
+    let title: String
+    let icon: String
+    var body: some View {
+        HStack(spacing: 8) {
+            Image(systemName: icon).symbolRenderingMode(.hierarchical).foregroundStyle(Theme.lilac)
+            Text(title).font(.system(size: 13, weight: .semibold))
+            Spacer()
+        }
+        .padding(.top, 4)
+    }
+}
+
+/// Label, slider and a Reset button (like Canvid).
+struct SliderRow: View {
+    let title: String
+    let icon: String
+    var subtitle: String? = nil
+    @Binding var value: Double
+    let range: ClosedRange<Double>
+    let defaultValue: Double
+    var format: (Double) -> String = { "\(Int(($0 * 100).rounded()))%" }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 7) {
+                Image(systemName: icon).symbolRenderingMode(.hierarchical).foregroundStyle(Theme.lilac.opacity(0.85))
+                    .font(.system(size: 11.5))
+                Text(title).font(.system(size: 12, weight: .medium))
+                Spacer()
+                Text(format(value)).font(.system(size: 10.5, design: .monospaced)).foregroundStyle(.secondary)
+            }
+            if let subtitle {
+                Text(subtitle).font(.system(size: 10.5)).foregroundStyle(.secondary)
+            }
+            HStack(spacing: 8) {
+                Slider(value: $value, in: range).tint(Theme.violet).controlSize(.small)
+                Button("Reset") { withAnimation(Theme.spring) { value = defaultValue } }
+                    .buttonStyle(ChipStyle(selected: false))
+                    .disabled(abs(value - defaultValue) < 0.0001)
+            }
+        }
+    }
+}
+
+struct ToggleRow: View {
+    let title: String
+    let icon: String
+    @Binding var isOn: Bool
+    var body: some View {
+        HStack(spacing: 8) {
+            IconBadge(systemName: icon, size: 22)
+            Text(title).font(.system(size: 12, weight: .medium))
+            Spacer()
+            Toggle("", isOn: $isOn).toggleStyle(.switch).labelsHidden().controlSize(.small).tint(Theme.violet)
+        }
+    }
+}
+
+/// Small glass pill button (segment chips, Reset…).
+struct ChipStyle: ButtonStyle {
+    var selected: Bool
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(.system(size: 11, weight: .medium))
+            .lineLimit(1)
+            .minimumScaleFactor(0.75)
+            .padding(.horizontal, 7).padding(.vertical, 5)
+            .foregroundStyle(selected ? Color.white : Color.white.opacity(0.75))
+            .background(
+                RoundedRectangle(cornerRadius: 7, style: .continuous)
+                    .fill(selected ? AnyShapeStyle(Theme.plumGradient) : AnyShapeStyle(Color.white.opacity(0.06)))
+            )
+            .overlay(RoundedRectangle(cornerRadius: 7, style: .continuous)
+                .strokeBorder(selected ? Theme.lilac.opacity(0.45) : Theme.hairline))
+            .scaleEffect(configuration.isPressed ? 0.96 : 1)
+            .animation(.spring(response: 0.25, dampingFraction: 0.7), value: configuration.isPressed)
+    }
+}
+
+/// A row of chips that behaves like a segmented control.
+struct ChipPicker<T: Hashable>: View {
+    let options: [T]
+    @Binding var selection: T
+    let label: (T) -> String
+    var body: some View {
+        HStack(spacing: 5) {
+            ForEach(options, id: \.self) { option in
+                Button {
+                    withAnimation(Theme.spring) { selection = option }
+                } label: {
+                    Text(label(option)).frame(maxWidth: .infinity)
+                }
+                .buttonStyle(ChipStyle(selected: selection == option))
+            }
+        }
+    }
+}
+
+private struct PanelSection<Content: View>: View {
+    let content: Content
+    init(@ViewBuilder content: () -> Content) { self.content = content() }
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) { content }
+            .padding(12)
+            .background(Color.white.opacity(0.025), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Theme.hairline))
+    }
+}
+
+// MARK: - Background
+
+struct BackgroundPanel: View {
+    @ObservedObject var model: EditorModel
+    @State private var wallpaperSet = 0     // 0 = Capro, 1 = macOS
+    private let defaults = RenderSettings()
+    private let columns = Array(repeating: GridItem(.flexible(), spacing: 6), count: 4)
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            PanelHeader(title: "Background", icon: "photo.on.rectangle.angled")
+            PanelSection {
+                ChipPicker(options: BackgroundKind.allCases, selection: $model.state.settings.backgroundKind) { $0.label }
+
+                switch model.settings.backgroundKind {
+                case .wallpaper:
+                    ChipPicker(options: [0, 1], selection: $wallpaperSet) { $0 == 0 ? "Capro" : "macOS" }
+                    let list = wallpaperSet == 0 ? WallpaperLibrary.capro : model.macWallpapers
+                    if list.isEmpty {
+                        Text("No macOS wallpapers found on this Mac.").font(.caption).foregroundStyle(.secondary)
+                    }
+                    LazyVGrid(columns: columns, spacing: 6) {
+                        ForEach(list) { wp in
+                            WallpaperThumb(wallpaper: wp, selected: model.settings.wallpaperID == wp.id) {
+                                withAnimation(Theme.spring) { model.state.settings.wallpaperID = wp.id }
+                            }
+                        }
+                    }
+                case .image:
+                    Button {
+                        chooseImage()
+                    } label: {
+                        Label(model.settings.imagePath.map { ($0 as NSString).lastPathComponent } ?? "Choose Image…",
+                              systemImage: "photo.badge.plus")
+                            .frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(ChipStyle(selected: false))
+                case .gradient:
+                    LazyVGrid(columns: columns, spacing: 6) {
+                        ForEach(WallpaperLibrary.gradients) { g in
+                            Button {
+                                withAnimation(Theme.spring) { model.state.settings.gradientIndex = g.id }
+                            } label: {
+                                RoundedRectangle(cornerRadius: 7, style: .continuous)
+                                    .fill(LinearGradient(colors: g.colors.map { Color(nsColor: $0) },
+                                                         startPoint: .topLeading, endPoint: .bottomTrailing))
+                                    .aspectRatio(1.4, contentMode: .fit)
+                                    .overlay(RoundedRectangle(cornerRadius: 7, style: .continuous)
+                                        .strokeBorder(model.settings.gradientIndex == g.id ? Theme.lilac : Theme.hairline,
+                                                      lineWidth: model.settings.gradientIndex == g.id ? 2 : 1))
+                            }
+                            .buttonStyle(PressableStyle())
+                            .help(g.name)
+                        }
+                    }
+                case .color:
+                    HStack {
+                        Text("Colour").font(.system(size: 12))
+                        Spacer()
+                        ColorPicker("", selection: Binding(
+                            get: { Color(nsColor: NSColor(hex: model.settings.colorHex)) },
+                            set: { model.state.settings.colorHex = NSColor($0).hexString }
+                        ))
+                        .labelsHidden()
+                    }
+                    HStack(spacing: 6) {
+                        ForEach(["#050309", "#0B0716", "#1A0B33", "#2B1257", "#111827", "#F5F3FF"], id: \.self) { hex in
+                            Button { model.state.settings.colorHex = hex } label: {
+                                Circle().fill(Color(nsColor: NSColor(hex: hex))).frame(width: 22, height: 22)
+                                    .overlay(Circle().strokeBorder(model.settings.colorHex == hex ? Theme.lilac : Theme.hairline,
+                                                                   lineWidth: 1.5))
+                            }
+                            .buttonStyle(PressableStyle())
+                        }
+                    }
+                }
+
+                SliderRow(title: "Background blur", icon: "drop.halffull",
+                          value: $model.state.settings.backgroundBlur, range: 0...1, defaultValue: defaults.backgroundBlur)
+            }
+
+            PanelHeader(title: "Shape", icon: "square.on.square")
+            PanelSection {
+                SliderRow(title: "Padding", icon: "square.dashed",
+                          value: $model.state.settings.padding, range: 0...0.2, defaultValue: defaults.padding,
+                          format: { "\(Int(($0 / 0.2 * 100).rounded()))%" })
+                SliderRow(title: "Rounded corners", icon: "app",
+                          value: $model.state.settings.cornerRadius, range: 0...0.08, defaultValue: defaults.cornerRadius,
+                          format: { "\(Int(($0 / 0.08 * 100).rounded()))%" })
+                SliderRow(title: "Shadows", icon: "circle.lefthalf.filled",
+                          value: $model.state.settings.shadow, range: 0...1, defaultValue: defaults.shadow)
+            }
+
+            PanelHeader(title: "Position", icon: "arrow.up.and.down.and.arrow.left.and.right")
+            PanelSection {
+                SliderRow(title: "Left ↔ Right", icon: "arrow.left.and.right",
+                          subtitle: "Slide the screen into the empty space on the sides",
+                          value: $model.state.settings.screenOffsetX, range: -1...1, defaultValue: 0,
+                          format: { $0 == 0 ? "Center" : ($0 < 0 ? "\(Int((-$0 * 100).rounded()))% left" : "\(Int(($0 * 100).rounded()))% right") })
+                SliderRow(title: "Up ↕ Down", icon: "arrow.up.and.down",
+                          value: $model.state.settings.screenOffsetY, range: -1...1, defaultValue: 0,
+                          format: { $0 == 0 ? "Center" : ($0 < 0 ? "\(Int((-$0 * 100).rounded()))% up" : "\(Int(($0 * 100).rounded()))% down") })
+                Text("Tip: lower the Padding to make the screen bigger, then slide it.")
+                    .font(.system(size: 10.5)).foregroundStyle(.secondary)
+            }
+        }
+    }
+
+    private func chooseImage() {
+        let panel = NSOpenPanel()
+        panel.allowedContentTypes = [.image]
+        panel.canChooseDirectories = false
+        if panel.runModal() == .OK, let url = panel.url {
+            model.state.settings.imagePath = url.path
+        }
+    }
+}
+
+struct WallpaperThumb: View {
+    let wallpaper: Wallpaper
+    let selected: Bool
+    let action: () -> Void
+    @State private var image: NSImage?
+    @State private var hovering = false
+
+    var body: some View {
+        Button(action: action) {
+            Color.white.opacity(0.05)
+                .aspectRatio(1.4, contentMode: .fit)
+                .overlay {
+                    if let image {
+                        Image(nsImage: image).resizable().scaledToFill()
+                    }
+                }
+                .clipShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
+                .contentShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 7, style: .continuous)
+                .strokeBorder(selected ? Theme.lilac : Theme.hairline, lineWidth: selected ? 2 : 1))
+            .scaleEffect(hovering ? 1.05 : 1)
+        }
+        .buttonStyle(PressableStyle())
+        .onHover { hovering = $0 }
+        .animation(.easeOut(duration: 0.15), value: hovering)
+        .help(wallpaper.name)
+        .task(id: wallpaper.id) {
+            let wp = wallpaper
+            image = await Task.detached(priority: .utility) { WallpaperLibrary.thumbnail(for: wp) }.value
+        }
+    }
+}
+
+// MARK: - Cursor
+
+struct CursorPanel: View {
+    @ObservedObject var model: EditorModel
+    @State private var showCustomize = true
+    private let defaults = RenderSettings()
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            PanelHeader(title: "Cursor", icon: "cursorarrow.rays")
+            PanelSection {
+                ToggleRow(title: "Show cursor", icon: "cursorarrow", isOn: $model.state.settings.showCursor)
+                SliderRow(title: "Cursor size", icon: "arrow.up.left.and.arrow.down.right",
+                          value: $model.state.settings.cursorScale, range: 0.8...3, defaultValue: defaults.cursorScale,
+                          format: { String(format: "%.1f×", $0) })
+            }
+
+            PanelSection {
+                Text("Cursor style").font(.system(size: 12, weight: .medium))
+                HStack(spacing: 6) {
+                    ForEach(CursorStyle.allCases) { style in
+                        Button {
+                            withAnimation(Theme.spring) { model.state.settings.cursorStyle = style }
+                        } label: {
+                            VStack(spacing: 6) {
+                                CursorStyleGlyph(style: style).frame(height: 24)
+                                Text(style.label).font(.system(size: 11, weight: .medium))
+                            }
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 9)
+                            .glass(cornerRadius: 10, highlighted: model.settings.cursorStyle == style)
+                        }
+                        .buttonStyle(PressableStyle())
+                    }
+                }
+                Text("Click effect").font(.system(size: 12, weight: .medium))
+                ChipPicker(options: ClickEffect.allCases, selection: $model.state.settings.clickEffect) { $0.label }
+                ToggleRow(title: "Tilt cursor with movement", icon: "cursorarrow.motionlines", isOn: $model.state.settings.cursorTilt)
+            }
+
+            PanelSection {
+                ToggleRow(title: "Cursor movement smoothing", icon: "scribble.variable", isOn: $model.state.settings.cursorSmoothingOn)
+                if model.settings.cursorSmoothingOn {
+                    Text("Movement style").font(.system(size: 12, weight: .medium))
+                    HStack(spacing: 5) {
+                        ForEach(CursorMotion.presets) { preset in
+                            Button {
+                                withAnimation(Theme.spring) {
+                                    var st = model.settings
+                                    st.cursorMotion = preset
+                                    st.cursorTension = preset.tension
+                                    st.cursorFriction = preset.friction
+                                    model.settings = st
+                                }
+                            } label: { Text(preset.label).frame(maxWidth: .infinity) }
+                            .buttonStyle(ChipStyle(selected: model.settings.cursorMotion == preset))
+                        }
+                    }
+                    Button {
+                        withAnimation(Theme.spring) { showCustomize.toggle() }
+                    } label: {
+                        HStack {
+                            Text("Customize").font(.system(size: 12, weight: .medium))
+                            Image(systemName: showCustomize ? "chevron.up" : "chevron.down").font(.system(size: 10, weight: .bold))
+                            Spacer()
+                            if model.settings.cursorMotion == .custom {
+                                Text("Custom").font(.system(size: 10.5)).foregroundStyle(Theme.accent)
+                            }
+                        }
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    if showCustomize {
+                        SpringCurveView(tension: model.settings.cursorTension, friction: model.settings.cursorFriction)
+                            .frame(height: 64)
+                        SliderRow(title: "Tension", icon: "bolt",
+                                  subtitle: "Higher tension = snappier movement",
+                                  value: customBinding(\.cursorTension), range: 20...400,
+                                  defaultValue: model.settings.cursorMotion == .custom ? CursorMotion.gentle.tension : model.settings.cursorMotion.tension,
+                                  format: { "\(Int($0))" })
+                        SliderRow(title: "Friction", icon: "tortoise",
+                                  subtitle: "Higher friction = slower, softer movement",
+                                  value: customBinding(\.cursorFriction), range: 5...150,
+                                  defaultValue: model.settings.cursorMotion == .custom ? CursorMotion.gentle.friction : model.settings.cursorMotion.friction,
+                                  format: { "\(Int($0))" })
+                    }
+                }
+            }
+
+            PanelSection {
+                ToggleRow(title: "Hide when idle", icon: "eye.slash", isOn: $model.state.settings.hideIdleCursor)
+                if model.settings.hideIdleCursor {
+                    SliderRow(title: "Hide after", icon: "timer",
+                              value: $model.state.settings.idleSeconds, range: 1...8, defaultValue: defaults.idleSeconds,
+                              format: { String(format: "%.0f s", $0) })
+                }
+            }
+        }
+    }
+
+    /// Moving Tension/Friction by hand switches the style to "Custom".
+    private func customBinding(_ key: WritableKeyPath<RenderSettings, Double>) -> Binding<Double> {
+        Binding(
+            get: { model.settings[keyPath: key] },
+            set: { newValue in
+                var st = model.settings
+                st[keyPath: key] = newValue
+                st.cursorMotion = .custom
+                model.settings = st
+            }
+        )
+    }
+}
+
+/// The little graph of how the cursor eases into place (like Canvid's Customize view).
+struct SpringCurveView: View {
+    let tension: Double
+    let friction: Double
+
+    var body: some View {
+        let values = TensionSpring.curve(tension: tension, friction: friction)
+        let top = max(1.15, (values.max() ?? 1) * 1.05)
+        GeometryReader { geo in
+            let w = geo.size.width, h = geo.size.height
+            let points = values.enumerated().map { i, v in
+                CGPoint(x: w * CGFloat(i) / CGFloat(values.count - 1), y: h - h * v / top)
+            }
+            ZStack {
+                Path { p in
+                    p.move(to: CGPoint(x: 0, y: h))
+                    points.forEach { p.addLine(to: $0) }
+                    p.addLine(to: CGPoint(x: w, y: h))
+                    p.closeSubpath()
+                }
+                .fill(Theme.accentSoft)
+                Path { p in
+                    p.addLines(points)
+                }
+                .stroke(Theme.accent, lineWidth: 1.5)
+                Path { p in
+                    let y = h - h / top
+                    p.move(to: CGPoint(x: 0, y: y)); p.addLine(to: CGPoint(x: w, y: y))
+                }
+                .stroke(Theme.hairline, style: StrokeStyle(lineWidth: 1, dash: [3, 3]))
+            }
+        }
+        .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(Theme.hairline))
+        .animation(Theme.spring, value: tension)
+        .animation(Theme.spring, value: friction)
+    }
+}
+
+struct CursorStyleGlyph: View {
+    let style: CursorStyle
+    var body: some View {
+        switch style {
+        case .mac:
+            Image(systemName: "cursorarrow").font(.system(size: 20, weight: .bold)).foregroundStyle(.white)
+        case .windows:
+            Image(systemName: "cursorarrow").font(.system(size: 20, weight: .regular)).foregroundStyle(Color(white: 0.85))
+        case .touch:
+            Circle().fill(Color(white: 0.5).opacity(0.7)).frame(width: 18, height: 18)
+                .overlay(Circle().strokeBorder(.white.opacity(0.8), lineWidth: 1.5))
+        }
+    }
+}
+
+// MARK: - Camera
+
+struct CameraPanel: View {
+    @ObservedObject var model: EditorModel
+    private let defaults = RenderSettings()
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            PanelHeader(title: "Camera", icon: "web.camera")
+            if !model.hasCamera {
+                PanelSection {
+                    Label("This recording has no camera video. Turn on the camera before recording to get a camera bubble.",
+                          systemImage: "video.slash")
+                        .font(.system(size: 12)).foregroundStyle(.secondary)
+                }
+            } else {
+                PanelSection {
+                    ToggleRow(title: "Show camera", icon: "person.crop.circle", isOn: $model.state.settings.showCamera)
+                    Text("Shape").font(.system(size: 12, weight: .medium))
+                    let current = BubbleShape.matching(aspect: model.settings.cameraAspect,
+                                                       roundness: model.settings.cameraRoundness)
+                    HStack(spacing: 5) {
+                        ForEach(BubbleShape.allCases) { shape in
+                            Button {
+                                withAnimation(Theme.spring) { model.setBubbleShape(shape) }
+                            } label: {
+                                VStack(spacing: 5) {
+                                    BubbleGlyph(aspect: shape.aspect.value, roundness: shape.roundness, height: 22)
+                                        .frame(height: 26)
+                                    Text(shape.label).font(.system(size: 10, weight: .semibold)).lineLimit(1)
+                                }
+                                .frame(maxWidth: .infinity)
+                                .padding(.vertical, 8)
+                                .glass(cornerRadius: 10, highlighted: current == shape)
+                            }
+                            .buttonStyle(PressableStyle())
+                            .help(shape.label)
+                        }
+                    }
+                    if current == nil {
+                        Text("Custom roundness — pick a shape to reset it.")
+                            .font(.system(size: 10.5)).foregroundStyle(.secondary)
+                    }
+                }
+
+                PanelSection {
+                    Text("Camera position").font(.system(size: 12, weight: .medium))
+                    PositionGrid(selection: $model.state.settings.cameraPosition,
+                                 aspect: model.previewAspect)
+                    ToggleRow(title: "Mirror camera", icon: "arrow.left.and.right.righttriangle.left.righttriangle.right",
+                              isOn: $model.state.settings.cameraMirror)
+                    ToggleRow(title: "Outline", icon: "circle.dashed",
+                              isOn: $model.state.settings.cameraOutline)
+                    ToggleRow(title: "Shadow", icon: "shadow",
+                              isOn: $model.state.settings.cameraShadow)
+                }
+
+                PanelSection {
+                    SliderRow(title: "Roundness", icon: "circle.dashed",
+                              value: $model.state.settings.cameraRoundness, range: 0...1, defaultValue: defaults.cameraRoundness)
+                    SliderRow(title: "Offset", icon: "arrow.down.right.and.arrow.up.left",
+                              subtitle: "The distance between the camera and the edge",
+                              value: $model.state.settings.cameraOffset, range: 0...0.1, defaultValue: defaults.cameraOffset,
+                              format: { "\(Int(($0 / 0.1 * 100).rounded()))%" })
+                    SliderRow(title: "Size", icon: "person.crop.square",
+                              subtitle: "The size of the camera when it's not zoomed in",
+                              value: $model.state.settings.cameraSize, range: 0.12...0.6, defaultValue: defaults.cameraSize,
+                              format: { String(format: "%.1f%%", $0 * 100) })
+                }
+
+                PanelSection {
+                    Text("Camera during zoom").font(.system(size: 12, weight: .medium))
+                    Text("Choose what the camera does during zoom.").font(.system(size: 10.5)).foregroundStyle(.secondary)
+                    ChipPicker(options: CameraZoomBehavior.allCases, selection: $model.state.settings.cameraDuringZoom) { $0.label }
+                }
+            }
+        }
+    }
+}
+
+/// 3×3 grid to place the camera (like Canvid's Camera Position).
+struct PositionGrid: View {
+    @Binding var selection: Int
+    let aspect: CGFloat
+
+    var body: some View {
+        GeometryReader { geo in
+            let w = geo.size.width, h = geo.size.height
+            ZStack(alignment: .topLeading) {
+                RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Color.white.opacity(0.03))
+                Path { p in
+                    for i in 1..<3 {
+                        p.move(to: CGPoint(x: w * CGFloat(i) / 3, y: 0)); p.addLine(to: CGPoint(x: w * CGFloat(i) / 3, y: h))
+                        p.move(to: CGPoint(x: 0, y: h * CGFloat(i) / 3)); p.addLine(to: CGPoint(x: w, y: h * CGFloat(i) / 3))
+                    }
+                }
+                .stroke(Theme.hairline, style: StrokeStyle(lineWidth: 1, dash: [3, 3]))
+                ForEach(0..<9, id: \.self) { cell in
+                    let col = CGFloat(cell % 3), row = CGFloat(cell / 3)
+                    Rectangle().fill(Color.clear).contentShape(Rectangle())
+                        .frame(width: w / 3, height: h / 3)
+                        .offset(x: col * w / 3, y: row * h / 3)
+                        .onTapGesture { withAnimation(Theme.spring) { selection = cell } }
+                }
+                let col = CGFloat(selection % 3), row = CGFloat(selection / 3)
+                let size = min(w, h) / 3 * 0.62
+                RoundedRectangle(cornerRadius: size * 0.25, style: .continuous)
+                    .fill(Theme.plumGradient)
+                    .overlay(RoundedRectangle(cornerRadius: size * 0.25, style: .continuous).strokeBorder(Theme.lilac.opacity(0.6)))
+                    .overlay(Image(systemName: "person.fill").font(.system(size: size * 0.4)).foregroundStyle(Theme.lilac))
+                    .frame(width: size, height: size)
+                    .offset(x: col * w / 3 + (w / 3 - size) / 2, y: row * h / 3 + (h / 3 - size) / 2)
+                    .allowsHitTesting(false)
+            }
+            .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(Theme.hairline))
+        }
+        .aspectRatio(max(aspect, 0.8), contentMode: .fit)
+    }
+}
+
+// MARK: - Zoom
+
+struct ZoomPanel: View {
+    @ObservedObject var model: EditorModel
+    private let defaults = RenderSettings()
+
+    var body: some View {
+        if let zoom = model.selectedZoom {
+            selectedZoom(zoom)
+        } else {
+            overview
+        }
+    }
+
+    private func selectedZoom(_ zoom: ZoomBlock) -> some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Button {
+                withAnimation(Theme.spring) { model.selectedZoomID = nil }
+            } label: {
+                Label("Close Zoom Settings", systemImage: "chevron.left")
+            }
+            .buttonStyle(ChipStyle(selected: false))
+
+            PanelSection {
+                Text("Zoom mode").font(.system(size: 12, weight: .medium))
+                HStack(spacing: 6) {
+                    Button { model.updateZoom(zoom.id) { $0.followCursor = true } } label: {
+                        Label("Auto", systemImage: "cursorarrow")
+                    }
+                    .buttonStyle(ChipStyle(selected: zoom.followCursor))
+                    Button { model.updateZoom(zoom.id) { $0.followCursor = false } } label: {
+                        Label("Manual", systemImage: "scope")
+                    }
+                    .buttonStyle(ChipStyle(selected: !zoom.followCursor))
+                }
+                Text(zoom.followCursor
+                     ? "The zoomed view gently follows your cursor so it stays visible."
+                     : "The zoom stays on the point you pick below.")
+                    .font(.system(size: 10.5)).foregroundStyle(.secondary)
+                if !zoom.followCursor {
+                    ZoomTargetPad(x: zoom.centerX, y: zoom.centerY, aspect: model.sourceAspect) { x, y in
+                        model.updateZoom(zoom.id) { $0.centerX = x; $0.centerY = y }
+                    }
+                }
+            }
+
+            PanelSection {
+                SliderRow(title: "Zoom level", icon: "plus.magnifyingglass",
+                          subtitle: "How close to zoom during this zoom",
+                          value: Binding(get: { zoom.scale }, set: { v in model.updateZoom(zoom.id) { $0.scale = v } }),
+                          range: 1.2...4, defaultValue: model.settings.defaultZoom,
+                          format: { String(format: "%.1f×", $0) })
+                HStack {
+                    Label(String(format: "%.2fs long", zoom.duration), systemImage: "clock")
+                    Spacer()
+                    Label(EditorView.time(zoom.start), systemImage: "arrow.right.to.line")
+                }
+                .font(.system(size: 10.5)).foregroundStyle(.secondary)
+            }
+
+            VStack(spacing: 8) {
+                Button { model.state.settings.defaultZoom = zoom.scale } label: {
+                    Label("Set as default", systemImage: "star").frame(maxWidth: .infinity)
+                }
+                .buttonStyle(ChipStyle(selected: false))
+                Button { model.applyZoomLevelToAll(zoom.scale) } label: {
+                    Label("Apply to all zooms", systemImage: "square.stack.3d.up").frame(maxWidth: .infinity)
+                }
+                .buttonStyle(ChipStyle(selected: false))
+                Button(role: .destructive) { model.deleteZoom(zoom.id) } label: {
+                    Label("Delete Zoom", systemImage: "trash").frame(maxWidth: .infinity)
+                        .foregroundStyle(Theme.recordRed)
+                }
+                .buttonStyle(ChipStyle(selected: false))
+            }
+        }
+    }
+
+    private var overview: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            PanelHeader(title: "Zoom", icon: "plus.magnifyingglass")
+            PanelSection {
+                ToggleRow(title: "Auto zoom on clicks", icon: "cursorarrow.click.2", isOn: $model.state.settings.autoZoom)
+                Button { model.regenerateAutoZooms() } label: {
+                    Label("Re-detect zooms from clicks", systemImage: "wand.and.rays").frame(maxWidth: .infinity)
+                }
+                .buttonStyle(ChipStyle(selected: false))
+                .disabled(!model.settings.autoZoom)
+                Button { model.addZoom() } label: {
+                    Label("Add zoom at playhead", systemImage: "plus").frame(maxWidth: .infinity)
+                }
+                .buttonStyle(ChipStyle(selected: true))
+            }
+            PanelSection {
+                SliderRow(title: "Stay zoomed", icon: "timer",
+                          subtitle: "How long the zoom stays after a click. Clicks closer together than this become one longer zoom; further apart, they zoom separately.",
+                          value: Binding(get: { model.settings.zoomHold }, set: { model.setZoomHold($0) }),
+                          range: 0.5...5, defaultValue: 1.5,
+                          format: { String(format: "%.1f s", $0) })
+            }
+            PanelSection {
+                SliderRow(title: "Default zoom level", icon: "plus.magnifyingglass",
+                          value: $model.state.settings.defaultZoom, range: 1.2...4, defaultValue: defaults.defaultZoom,
+                          format: { String(format: "%.1f×", $0) })
+                SliderRow(title: "Zoom speed", icon: "hare",
+                          subtitle: "Slow and floaty … quick and snappy",
+                          value: $model.state.settings.zoomSpeed, range: 0...1, defaultValue: defaults.zoomSpeed)
+            }
+            if !model.state.zooms.isEmpty {
+                PanelSection {
+                    Text("Zooms (\(model.state.zooms.count))").font(.system(size: 12, weight: .medium))
+                    ForEach(model.state.zooms) { z in
+                        Button {
+                            model.selectedZoomID = z.id
+                            model.seek(toSource: z.start)
+                        } label: {
+                            HStack {
+                                Image(systemName: z.isAuto ? "wand.and.stars" : "hand.point.up.left").foregroundStyle(Theme.lilac)
+                                Text(EditorView.time(z.start))
+                                Spacer()
+                                Text(String(format: "%.1f×  ·  %.1fs", z.scale, z.duration)).foregroundStyle(.secondary)
+                            }
+                            .font(.system(size: 11.5))
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// Drag the dot to choose where a Manual zoom points.
+struct ZoomTargetPad: View {
+    let x: Double
+    let y: Double
+    let aspect: CGFloat
+    let onChange: (Double, Double) -> Void
+
+    var body: some View {
+        GeometryReader { geo in
+            let w = geo.size.width, h = geo.size.height
+            ZStack(alignment: .topLeading) {
+                RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Color.white.opacity(0.04))
+                    .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(Theme.hairline))
+                Circle()
+                    .fill(Theme.violet)
+                    .overlay(Circle().strokeBorder(.white, lineWidth: 2))
+                    .frame(width: 16, height: 16)
+                    .offset(x: CGFloat(x) * w - 8, y: CGFloat(y) * h - 8)
+            }
+            .contentShape(Rectangle())
+            .gesture(DragGesture(minimumDistance: 0).onChanged { v in
+                onChange(min(max(Double(v.location.x / w), 0), 1), min(max(Double(v.location.y / h), 0), 1))
+            })
+        }
+        .aspectRatio(aspect, contentMode: .fit)
+    }
+}
+
+// MARK: - Audio
+
+struct AudioPanel: View {
+    @ObservedObject var model: EditorModel
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            PanelHeader(title: "Audio", icon: "speaker.wave.2")
+            if model.audioKinds.isEmpty {
+                PanelSection {
+                    Label("This recording has no sound.", systemImage: "speaker.slash")
+                        .font(.system(size: 12)).foregroundStyle(.secondary)
+                }
+            }
+            if model.audioKinds.contains("mic") {
+                PanelSection {
+                    ToggleRow(title: "Enhance voice", icon: "waveform.badge.plus",
+                              isOn: $model.state.settings.audioEnhance)
+                    if let p = model.enhanceProgress {
+                        HStack(spacing: 8) {
+                            ProgressView(value: p).tint(Theme.violet)
+                            Text("\(Int(p * 100))%").font(.system(size: 10.5, design: .monospaced)).foregroundStyle(.secondary)
+                            Button("Cancel") { model.cancelEnhancing() }.buttonStyle(ChipStyle(selected: false))
+                        }
+                    } else {
+                        Text("Removes rumble and background hiss, evens out loud and quiet parts, and makes your voice clear and loud. Your original audio is kept.")
+                            .font(.system(size: 10.5)).foregroundStyle(.secondary)
+                    }
+                }
+                PanelSection {
+                    ToggleRow(title: "Mute microphone", icon: model.settings.micMuted ? "mic.slash.fill" : "mic.fill",
+                              isOn: $model.state.settings.micMuted)
+                    if !model.settings.micMuted {
+                        SliderRow(title: "Microphone volume", icon: "mic.fill",
+                                  value: $model.state.settings.micVolume, range: 0...2, defaultValue: 1)
+                    }
+                }
+            }
+            if model.audioKinds.contains("system") {
+                PanelSection {
+                    ToggleRow(title: "Mute Mac sound", icon: model.settings.systemMuted ? "speaker.slash.fill" : "speaker.wave.2.fill",
+                              isOn: $model.state.settings.systemMuted)
+                    if !model.settings.systemMuted {
+                        SliderRow(title: "Mac sound volume", icon: "speaker.wave.2.fill",
+                                  value: $model.state.settings.systemVolume, range: 0...2, defaultValue: 0.8)
+                    }
+                }
+            }
+            if !model.audioKinds.isEmpty {
+                Text("Muting also applies to the exported video. Your original recording is never changed.")
+                    .font(.system(size: 10.5)).foregroundStyle(.secondary)
+            }
+        }
+    }
+}
+
+/// Little drawing of a camera bubble shape (dark purple glass with a lilac person).
+struct BubbleGlyph: View {
+    let aspect: Double
+    let roundness: Double
+    var height: CGFloat = 22
+
+    var body: some View {
+        let w = height * CGFloat(aspect), h = height
+        let r = CGFloat(roundness) * min(w, h) / 2
+        RoundedRectangle(cornerRadius: r, style: .continuous)
+            .fill(Theme.plumGradient)
+            .overlay(RoundedRectangle(cornerRadius: r, style: .continuous).strokeBorder(Theme.lilac.opacity(0.55), lineWidth: 1))
+            .frame(width: w, height: h)
+            .overlay(Image(systemName: "person.fill").font(.system(size: h * 0.42)).foregroundStyle(Theme.lilac))
+    }
+}
+
+
+// MARK: - Color
+
+struct ColorPanel: View {
+    @ObservedObject var model: EditorModel
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            PanelHeader(title: "Color", icon: "camera.filters")
+            gradeSection(title: "Screen recording", icon: "display",
+                         brightness: $model.state.settings.screenBrightness,
+                         contrast: $model.state.settings.screenContrast,
+                         saturation: $model.state.settings.screenSaturation,
+                         temperature: $model.state.settings.screenTemperature)
+            if model.hasCamera {
+                gradeSection(title: "Camera", icon: "video.fill",
+                             brightness: $model.state.settings.cameraBrightness,
+                             contrast: $model.state.settings.cameraContrast,
+                             saturation: $model.state.settings.cameraSaturation,
+                             temperature: $model.state.settings.cameraTemperature)
+            }
+            Text("Color changes show in the preview and in every export. Your recording is never changed.")
+                .font(.system(size: 10.5)).foregroundStyle(.secondary)
+        }
+    }
+
+    private struct Look: Identifiable {
+        let id: String
+        let b: Double, c: Double, s: Double, t: Double
+    }
+    private let looks: [Look] = [
+        Look(id: "Natural", b: 0, c: 1, s: 1, t: 0),
+        Look(id: "Bright", b: 0.25, c: 1.05, s: 1.05, t: 0),
+        Look(id: "Warm", b: 0.05, c: 1.05, s: 1.1, t: 0.45),
+        Look(id: "Cool", b: 0, c: 1.05, s: 1.0, t: -0.45),
+        Look(id: "Vivid", b: 0, c: 1.15, s: 1.35, t: 0.05),
+        Look(id: "Mono", b: 0, c: 1.1, s: 0, t: 0),
+    ]
+
+    private func gradeSection(title: String, icon: String,
+                              brightness: Binding<Double>, contrast: Binding<Double>,
+                              saturation: Binding<Double>, temperature: Binding<Double>) -> some View {
+        PanelSection {
+            Label(title, systemImage: icon).font(.system(size: 12, weight: .semibold))
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: 3), spacing: 6) {
+                ForEach(looks) { look in
+                    let selected = abs(brightness.wrappedValue - look.b) < 0.001 && abs(contrast.wrappedValue - look.c) < 0.001
+                        && abs(saturation.wrappedValue - look.s) < 0.001 && abs(temperature.wrappedValue - look.t) < 0.001
+                    Button(look.id) {
+                        withAnimation(Theme.spring) {
+                            brightness.wrappedValue = look.b; contrast.wrappedValue = look.c
+                            saturation.wrappedValue = look.s; temperature.wrappedValue = look.t
+                        }
+                    }
+                    .buttonStyle(ChipStyle(selected: selected))
+                }
+            }
+            SliderRow(title: "Brightness", icon: "sun.max", value: brightness, range: -1...1, defaultValue: 0,
+                      format: { String(format: "%+.0f", $0 * 100) })
+            SliderRow(title: "Contrast", icon: "circle.lefthalf.filled", value: contrast, range: 0.5...1.5, defaultValue: 1)
+            SliderRow(title: "Saturation", icon: "drop.fill", value: saturation, range: 0...2, defaultValue: 1)
+            SliderRow(title: "Temperature", icon: "thermometer.medium", subtitle: "Left = cooler (blue), right = warmer (orange)",
+                      value: temperature, range: -1...1, defaultValue: 0,
+                      format: { String(format: "%+.0f", $0 * 100) })
+        }
+    }
+}
+
+// MARK: - Transcript
+
+struct TranscriptPanel: View {
+    @ObservedObject var model: EditorModel
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            PanelHeader(title: "Transcript", icon: "text.quote")
+            if let p = model.transcriptProgress {
+                PanelSection {
+                    Text("Making the transcript…").font(.system(size: 12, weight: .medium))
+                    HStack(spacing: 8) {
+                        ProgressView(value: p).tint(Theme.violet)
+                        Text("\(Int(p * 100))%").font(.system(size: 10.5, design: .monospaced)).foregroundStyle(.secondary)
+                    }
+                    Button("Cancel") { model.cancelTranscript() }.buttonStyle(ChipStyle(selected: false))
+                }
+            } else if let transcript = model.transcript, !transcript.words.isEmpty {
+                PanelSection {
+                    Text("Click words to select them, then delete them from the video. Deleted words are crossed out — select them and click Restore to bring them back.")
+                        .font(.system(size: 10.5)).foregroundStyle(.secondary)
+                    HStack(spacing: 6) {
+                        let selectedRemoved = transcript.words.contains { model.selectedWordIDs.contains($0.id) && model.isRemoved($0) }
+                        let selectedKept = transcript.words.contains { model.selectedWordIDs.contains($0.id) && !model.isRemoved($0) }
+                        Button { model.deleteSelectedWords() } label: { Label("Delete", systemImage: "scissors") }
+                            .buttonStyle(ChipStyle(selected: selectedKept)).disabled(!selectedKept)
+                        Button { model.restoreSelectedWords() } label: { Label("Restore", systemImage: "arrow.uturn.backward") }
+                            .buttonStyle(ChipStyle(selected: false)).disabled(!selectedRemoved)
+                        Spacer()
+                        Button("Clear") { model.selectedWordIDs = [] }
+                            .buttonStyle(ChipStyle(selected: false)).disabled(model.selectedWordIDs.isEmpty)
+                    }
+                    Button { model.selectFillerWords() } label: { Label("Select “um” and “uh”", systemImage: "wand.and.stars") }
+                        .buttonStyle(ChipStyle(selected: false))
+                }
+                PanelSection {
+                    WordFlow(spacing: 3, lineSpacing: 5) {
+                        ForEach(transcript.words) { word in
+                            WordChip(word: word, selected: model.selectedWordIDs.contains(word.id),
+                                     removed: model.isRemoved(word))
+                                .onTapGesture { model.toggleSelection(word) }
+                                .simultaneousGesture(TapGesture(count: 2).onEnded { model.seek(toSource: word.start) })
+                                .help(String(format: "%.1f s — double-click to jump here", word.start))
+                        }
+                    }
+                }
+                Button { model.makeTranscript() } label: { Label("Make transcript again", systemImage: "arrow.clockwise") }
+                    .buttonStyle(ChipStyle(selected: false))
+            } else {
+                PanelSection {
+                    Text("Turn your voice into text, then delete words (like “um”, mistakes or pauses) right from the text — the video is cut to match.")
+                        .font(.system(size: 11)).foregroundStyle(.secondary)
+                    Button { model.makeTranscript() } label: {
+                        Label("Make transcript", systemImage: "text.badge.plus")
+                            .font(.system(size: 12, weight: .semibold))
+                            .frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(ChipStyle(selected: true))
+                    .disabled(model.audioKinds.isEmpty)
+                    Text("Uses Apple's speech recognition on this Mac. macOS asks for permission the first time.")
+                        .font(.system(size: 10)).foregroundStyle(.tertiary)
+                }
+            }
+            if let message = model.transcriptMessage {
+                Label(message, systemImage: "info.circle").font(.system(size: 11)).foregroundStyle(.orange)
+            }
+        }
+    }
+}
+
+private struct WordChip: View {
+    let word: TranscriptWord
+    let selected: Bool
+    let removed: Bool
+
+    var body: some View {
+        Text(word.text)
+            .font(.system(size: 12))
+            .strikethrough(removed, color: Theme.lilac)
+            .foregroundStyle(removed ? Color.secondary.opacity(0.6) : Color.primary)
+            .padding(.horizontal, 4).padding(.vertical, 2)
+            .background(RoundedRectangle(cornerRadius: 4, style: .continuous)
+                .fill(selected ? Theme.accent.opacity(0.45) : Color.clear))
+            .contentShape(Rectangle())
+    }
+}
+
+/// Lays words out left-to-right and wraps them onto new lines, like text.
+struct WordFlow: Layout {
+    var spacing: CGFloat = 4
+    var lineSpacing: CGFloat = 4
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let width = proposal.width ?? 260
+        var x: CGFloat = 0, y: CGFloat = 0, lineHeight: CGFloat = 0
+        for view in subviews {
+            let size = view.sizeThatFits(.unspecified)
+            if x > 0 && x + size.width > width { x = 0; y += lineHeight + lineSpacing; lineHeight = 0 }
+            x += size.width + spacing
+            lineHeight = max(lineHeight, size.height)
+        }
+        return CGSize(width: width, height: y + lineHeight)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        var x = bounds.minX, y = bounds.minY, lineHeight: CGFloat = 0
+        for view in subviews {
+            let size = view.sizeThatFits(.unspecified)
+            if x > bounds.minX && x + size.width > bounds.maxX { x = bounds.minX; y += lineHeight + lineSpacing; lineHeight = 0 }
+            view.place(at: CGPoint(x: x, y: y), proposal: ProposedViewSize(size))
+            x += size.width + spacing
+            lineHeight = max(lineHeight, size.height)
+        }
+    }
+}

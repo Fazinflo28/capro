@@ -1,0 +1,132 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Capro</title>
+<meta name="robots" content="noindex">
+<link rel="icon" href="favicon.png">
+<meta property="og:title" content="Watch on Capro">
+<meta property="og:description" content="A video recorded with Capro.">
+<style>
+  :root {
+    --bg: #050407; --panel: #0d0b12; --line: rgba(255,255,255,.08);
+    --text: #f4f2f8; --muted: #9a95a8; --accent: #7D5CFA; --accent-soft: rgba(125,92,250,.16);
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; background: var(--bg); color: var(--text);
+    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Inter", "Segoe UI", Roboto, sans-serif; }
+  body { min-height: 100vh; display: flex; flex-direction: column; }
+  header { display: flex; align-items: center; justify-content: space-between; padding: 18px 28px; }
+  .brand { display: flex; align-items: center; gap: 10px; font-weight: 700; letter-spacing: .22em; font-size: 14px; }
+  .brand img { display: block; }
+  main { flex: 1; width: 100%; max-width: 1180px; margin: 0 auto; padding: 8px 28px 40px; }
+  .player { position: relative; width: 100%; aspect-ratio: 16 / 9; border-radius: 18px; overflow: hidden;
+    background: #000; border: 1px solid var(--line); }
+  .player iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; }
+  .meta { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 16px; margin-top: 22px; }
+  h1 { font-size: 22px; font-weight: 650; margin: 0 0 6px; line-height: 1.25; word-break: break-word; }
+  .sub { color: var(--muted); font-size: 13.5px; }
+  .actions { display: flex; gap: 10px; flex-wrap: wrap; }
+  .btn { display: inline-flex; align-items: center; gap: 8px; padding: 10px 16px; border-radius: 11px; font-size: 13.5px;
+    font-weight: 600; text-decoration: none; cursor: pointer; border: 1px solid var(--line);
+    background: var(--panel); color: var(--text); transition: background .15s, transform .1s; font-family: inherit; }
+  .btn:hover { background: #17141f; }
+  .btn:active { transform: scale(.98); }
+  .btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  .btn.primary:hover { background: #8d70fb; }
+  .note { margin-top: 26px; padding: 14px 16px; border-radius: 12px; background: var(--accent-soft); color: #cfc4ff; font-size: 13px; }
+  .empty { text-align: center; padding: 18vh 20px; color: var(--muted); }
+  .empty h1 { color: var(--text); }
+  footer { text-align: center; color: var(--muted); font-size: 12px; padding: 22px; }
+  footer b { color: var(--text); font-weight: 600; }
+  .toast { position: fixed; left: 50%; bottom: 28px; transform: translateX(-50%) translateY(20px); opacity: 0;
+    background: var(--accent); color: #fff; padding: 10px 18px; border-radius: 10px; font-size: 13px; font-weight: 600;
+    transition: all .25s ease; pointer-events: none; }
+  .toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+  @media (max-width: 640px) {
+    header, main { padding-left: 16px; padding-right: 16px; }
+    .player { border-radius: 12px; }
+    h1 { font-size: 18px; }
+  }
+</style>
+</head>
+<body>
+<header>
+  <div class="brand">
+    <img src="../icon.png" alt="" width="28" height="28" style="border-radius:7px">
+    CAPRO
+  </div>
+</header>
+
+<main id="app"></main>
+
+<footer>Recorded with <a href="../" style="color:inherit;text-decoration:none"><b>Capro</b></a> — a free, open-source screen recorder for Mac</footer>
+<div class="toast" id="toast">Link copied</div>
+
+<script>
+(function () {
+  var params = new URLSearchParams(location.search);
+  var id = params.get("v") || "";
+  var title = params.get("t") || "Untitled recording";
+  var date = params.get("d") || "";
+  var app = document.getElementById("app");
+
+  // Google Drive file IDs only contain letters, numbers, "-" and "_".
+  if (!/^[A-Za-z0-9_-]{10,200}$/.test(id)) {
+    app.innerHTML = '<div class="empty"><h1>No video here</h1><p>This link is missing its video. Ask the sender for the full link.</p></div>';
+    return;
+  }
+  document.title = title + " · Capro";
+
+  var player = document.createElement("div");
+  player.className = "player";
+  var frame = document.createElement("iframe");
+  frame.src = "https://drive.google.com/file/d/" + id + "/preview";
+  frame.allow = "autoplay; fullscreen";
+  frame.allowFullscreen = true;
+  frame.title = title;
+  player.appendChild(frame);
+
+  var meta = document.createElement("div");
+  meta.className = "meta";
+  var info = document.createElement("div");
+  var h1 = document.createElement("h1");
+  h1.textContent = title;
+  var sub = document.createElement("div");
+  sub.className = "sub";
+  sub.textContent = date ? "Recorded " + date : "Recorded with Capro";
+  info.appendChild(h1); info.appendChild(sub);
+
+  var actions = document.createElement("div");
+  actions.className = "actions";
+  function button(label, primary, onClick, href) {
+    var el = document.createElement(href ? "a" : "button");
+    el.className = "btn" + (primary ? " primary" : "");
+    el.textContent = label;
+    if (href) { el.href = href; el.target = "_blank"; el.rel = "noopener"; }
+    if (onClick) el.addEventListener("click", onClick);
+    actions.appendChild(el);
+  }
+  button("Copy link", true, function () {
+    var done = function () {
+      var t = document.getElementById("toast");
+      t.classList.add("show");
+      setTimeout(function () { t.classList.remove("show"); }, 1600);
+    };
+    if (navigator.clipboard) navigator.clipboard.writeText(location.href).then(done, done); else done();
+  });
+  button("Download", false, null, "https://drive.google.com/uc?export=download&id=" + id);
+  button("Open in Google Drive", false, null, "https://drive.google.com/file/d/" + id + "/view");
+
+  meta.appendChild(info); meta.appendChild(actions);
+  app.appendChild(player); app.appendChild(meta);
+
+  var note = document.createElement("div");
+  note.className = "note";
+  note.textContent = "Just uploaded? The video can take a few minutes to process before it plays.";
+  app.appendChild(note);
+})();
+</script>
+</body>
+</html>
