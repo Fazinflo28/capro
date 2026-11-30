@@ -110,7 +110,13 @@ struct MainView: View {
                 .scaledToFit()
                 .frame(width: 50, height: 50)
             VStack(alignment: .leading, spacing: 2) {
-                Text("Capro").font(.system(size: 21, weight: .bold, design: .rounded))
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    Text("Capro").font(.system(size: 21, weight: .bold, design: .rounded))
+                    Text(AppInfo.version).font(.system(size: 11, weight: .semibold, design: .rounded))
+                        .foregroundStyle(.secondary)
+                        .padding(.horizontal, 6).padding(.vertical, 2)
+                        .background(Color.white.opacity(0.06), in: Capsule())
+                }
                 Text("Studio-quality screen recordings").font(.system(size: 11.5)).foregroundStyle(.secondary)
             }
             Spacer()

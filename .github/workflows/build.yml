@@ -1,7 +1,7 @@
 name: Build Capro
 
 # Every push is compiled on a Mac (so broken code is caught right away).
-# Pushing a tag like v1.0.0 also publishes Capro.dmg + Capro.zip on the Releases page.
+# Pushing a version tag like v26.01 (year 2026, release 01) also publishes Capro.dmg + Capro.zip on the Releases page.
 on:
   push:
     branches: [main]

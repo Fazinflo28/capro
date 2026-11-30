@@ -68,6 +68,7 @@ final class CameraManager: NSObject, AVCaptureVideoDataOutputSampleBufferDelegat
                 self.sessionQueue.async {
                     do {
                         try self.configure(device: device)
+                        self.applyLightMode(to: device)
                         if !self.session.isRunning { self.session.startRunning() }
                         continuation.resume()
                     } catch {
@@ -99,28 +100,14 @@ final class CameraManager: NSObject, AVCaptureVideoDataOutputSampleBufferDelegat
             currentDeviceName = device.localizedName
         }
 
-        // Pick a light camera mode: about 720p–1080p at 30 fps. USB / action cameras (e.g. DJI) often do not
-        // offer the 720p "preset", and then fell back to 4K — far too heavy to decode + record live (lag).
-        if let format = Self.bestFormat(for: device) {
-            session.sessionPreset = .inputPriority
-            do {
-                try device.lockForConfiguration()
-                device.activeFormat = format
-                if format.videoSupportedFrameRateRanges.contains(where: { $0.minFrameRate <= 30 && 30 <= $0.maxFrameRate }) {
-                    device.activeVideoMinFrameDuration = CMTime(value: 1, timescale: 30)
-                    device.activeVideoMaxFrameDuration = CMTime(value: 1, timescale: 30)
-                }
-                device.unlockForConfiguration()
-                let d = CMVideoFormatDescriptionGetDimensions(format.formatDescription)
-                ErrorLog.shared.note("Camera mode: \(d.width)×\(d.height) @ 30 fps (\(device.localizedName))")
-            } catch {
-                ErrorLog.shared.note("Camera mode could not be set (\(error.localizedDescription)); using a preset")
-                if session.canSetSessionPreset(.hd1280x720) { session.sessionPreset = .hd1280x720 }
+        // Light camera mode (720p–1080p, 30 fps) is applied right after this, in applyLightMode(to:).
+        // Preset only as a starting point / fallback.
+        if Self.bestFormat(for: device) == nil {
+            if session.canSetSessionPreset(.hd1280x720) {
+                session.sessionPreset = .hd1280x720        // plenty for the bubble, much lighter than 1080p
+            } else if session.canSetSessionPreset(.high) {
+                session.sessionPreset = .high
             }
-        } else if session.canSetSessionPreset(.hd1280x720) {
-            session.sessionPreset = .hd1280x720        // plenty for the bubble, much lighter than 1080p
-        } else if session.canSetSessionPreset(.high) {
-            session.sessionPreset = .high
         }
 
         if !session.outputs.contains(output) {
@@ -130,6 +117,26 @@ final class CameraManager: NSObject, AVCaptureVideoDataOutputSampleBufferDelegat
             output.setSampleBufferDelegate(self, queue: outputQueue)
             guard session.canAddOutput(output) else { throw RecorderError.setup("The camera output could not be added.") }
             session.addOutput(output)
+        }
+    }
+
+    /// Picks a light camera mode: about 720p–1080p at 30 fps. USB / action cameras (e.g. DJI) often do not offer
+    /// the 720p preset and then ran in 4K — far too heavy to decode + record live (lag). On the Mac, setting
+    /// the device's format directly (after it is in the session) is how you choose the mode.
+    private func applyLightMode(to device: AVCaptureDevice) {
+        guard let format = Self.bestFormat(for: device) else { return }
+        do {
+            try device.lockForConfiguration()
+            device.activeFormat = format
+            if format.videoSupportedFrameRateRanges.contains(where: { $0.minFrameRate <= 30 && 30 <= $0.maxFrameRate }) {
+                device.activeVideoMinFrameDuration = CMTime(value: 1, timescale: 30)
+                device.activeVideoMaxFrameDuration = CMTime(value: 1, timescale: 30)
+            }
+            device.unlockForConfiguration()
+            let d = CMVideoFormatDescriptionGetDimensions(format.formatDescription)
+            ErrorLog.shared.note("Camera mode: \(d.width)×\(d.height) @ 30 fps (\(device.localizedName))")
+        } catch {
+            ErrorLog.shared.note("Camera mode could not be set: \(error.localizedDescription)")
         }
     }
 

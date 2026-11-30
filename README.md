@@ -90,7 +90,7 @@ If macOS asks whether Capro may use the Keychain, click **Always Allow**.
 3. Recommended: target **Capro → Signing & Capabilities → Team** → your Personal Team, so macOS keeps your
    permissions between builds.
 
-Every push is built on GitHub's Macs (`.github/workflows/build.yml`). Pushing a tag such as `v1.0.1` publishes a new
+Every push is built on GitHub's Macs (`.github/workflows/build.yml`). Versions are named **YY.NN** — the year and the release number (Capro **26.01** = 2026, first release). Pushing a tag such as `v26.02` publishes a new
 release with `Capro.dmg` and `Capro.zip`.
 
 ### Project layout
