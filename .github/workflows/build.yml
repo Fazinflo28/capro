@@ -8,6 +8,11 @@ on:
     tags: ["v*"]
   pull_request:
   workflow_dispatch:
+    inputs:
+      release_tag:
+        description: "Re-publish the files of this existing release (e.g. v26.01). Leave empty to only build."
+        required: false
+        default: ""
 
 permissions:
   contents: write
@@ -40,13 +45,33 @@ jobs:
         if: failure()
         run: grep -E "error:" build.log | sort -u | head -100 || true
 
-      - name: Package Capro.dmg and Capro.zip
+      - name: Package Capro.dmg (styled installer) and Capro.zip
         run: |
           APP=build/Build/Products/Release/Capro.app
           codesign --force --deep --sign - "$APP"
-          mkdir dmg && cp -R "$APP" dmg/ && ln -s /Applications dmg/Applications
-          hdiutil create -volname Capro -srcfolder dmg -ov -format UDZO Capro.dmg
           ditto -c -k --keepParent "$APP" Capro.zip
+          # Retina-ready background (dmg/background.png + @2x)
+          tiffutil -cathidpicheck dmg/background.png dmg/background@2x.png -out dmg/background.tiff
+          mkdir -p dmg-src && cp -R "$APP" dmg-src/
+          brew install create-dmg >/dev/null 2>&1 || true
+          ICON="$APP/Contents/Resources/AppIcon.icns"
+          VOLICON=()
+          if [ -f "$ICON" ]; then VOLICON=(--volicon "$ICON"); fi
+          ok=0
+          for i in 1 2 3; do
+            rm -f Capro.dmg
+            if create-dmg --volname "Capro" "${VOLICON[@]}" --background dmg/background.tiff \
+                 --window-pos 200 140 --window-size 660 448 --icon-size 112 --text-size 13 \
+                 --icon "Capro.app" 180 190 --hide-extension "Capro.app" \
+                 --app-drop-link 480 190 Capro.dmg dmg-src; then ok=1; break; fi
+            echo "create-dmg attempt $i failed, retrying"; sleep 5
+          done
+          if [ "$ok" -ne 1 ]; then
+            echo "::warning::Styled installer could not be made; publishing a plain one"
+            rm -f Capro.dmg
+            mkdir -p plain && cp -R "$APP" plain/ && ln -s /Applications plain/Applications
+            hdiutil create -volname Capro -srcfolder plain -ov -format UDZO Capro.dmg
+          fi
           ls -lh Capro.dmg Capro.zip
 
       - uses: actions/upload-artifact@v4
@@ -56,14 +81,11 @@ jobs:
             Capro.dmg
             Capro.zip
 
-      - name: Publish release (tags only)
-        if: startsWith(github.ref, 'refs/tags/v')
+      - name: Publish release files (version tags, or a re-publish request)
+        if: startsWith(github.ref, 'refs/tags/v') || inputs.release_tag != ''
         uses: softprops/action-gh-release@v2
         with:
+          tag_name: ${{ inputs.release_tag || github.ref_name }}
           files: |
             Capro.dmg
             Capro.zip
-          generate_release_notes: true
-          body: |
-            **Install:** download `Capro.dmg`, open it and drag Capro into Applications.
-            First launch: if macOS says it can't be opened → System Settings → Privacy & Security → **Open Anyway**.
