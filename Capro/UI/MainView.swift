@@ -57,6 +57,7 @@ struct MainView: View {
         ScrollView {
             VStack(spacing: 14) {
                 header
+                TrialBanner()
                 if let crash = state.crashReport {
                     VStack(alignment: .leading, spacing: 8) {
                         MessageBanner(text: "Capro closed unexpectedly on \(CrashReporter.reportDateText(crash)). The reason was saved — open the report and send it to Claude so it can be fixed.",

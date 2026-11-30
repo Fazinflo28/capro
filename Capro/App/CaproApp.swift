@@ -16,6 +16,7 @@ struct CaproApp: App {
         Window("Capro", id: "main") {
             MainView()
                 .environmentObject(state)
+                .licenseGate()
         }
         .windowStyle(.hiddenTitleBar)
         .windowResizability(.contentMinSize)
@@ -25,6 +26,7 @@ struct CaproApp: App {
             if let folder {
                 EditorView(folder: folder)
                     .environmentObject(state)
+                    .licenseGate()
             }
         }
         .windowStyle(.hiddenTitleBar)
@@ -40,6 +42,7 @@ struct CaproApp: App {
         Window("Capro Library", id: "library") {
             LibraryView()
                 .environmentObject(state)
+                .licenseGate()
         }
         .windowStyle(.hiddenTitleBar)
         .windowResizability(.contentMinSize)

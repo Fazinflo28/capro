@@ -497,6 +497,11 @@ final class AppState: ObservableObject {
 
     func startRecording() async {
         guard phase == .idle else { return }
+        if Licensing.shared.isLocked {
+            report("Your 7-day free trial has ended. Buy Capro once for \(Licensing.price) to keep recording.", folder: nil)
+            Licensing.shared.openBuyPage()
+            return
+        }
         errorMessage = nil
         infoMessage = nil
         pendingFatal = nil

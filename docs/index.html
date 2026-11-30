@@ -3,10 +3,10 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Capro — Product demos & screen recordings that edit themselves</title>
-<meta name="description" content="Capro is a free, open-source screen recorder for Mac built for SaaS teams, founders and creators. Record a product demo once — Capro adds smooth zooms, a polished cursor, your camera and a shareable link.">
-<meta property="og:title" content="Capro — Product demos that edit themselves">
-<meta property="og:description" content="Free Mac screen recorder for SaaS demos, tutorials and YouTube. Auto zoom, smooth cursor, camera bubble, transcript editing and share links.">
+<title>Capro: product demos and screen recordings that edit themselves</title>
+<meta name="description" content="Capro is a screen recorder for Mac built for SaaS teams, founders and creators. Try it free for 7 days, then pay $19 once. Record a product demo once and Capro adds smooth zooms, a polished cursor, your camera and a shareable link.">
+<meta property="og:title" content="Capro: product demos that edit themselves">
+<meta property="og:description" content="Mac screen recorder for SaaS demos, tutorials and YouTube. Auto zoom, smooth cursor, camera bubble, transcript editing and share links. 7-day free trial, then $19 once.">
 <meta property="og:image" content="https://fazinflo28.github.io/capro/icon.png">
 <meta name="theme-color" content="#070609">
 <link rel="icon" href="favicon.png">
@@ -235,6 +235,30 @@
   .why div { padding: 20px; border-radius: 16px; border: 1px solid var(--line); background: rgba(255,255,255,.015); }
   .why b { display: block; font-size: 15px; margin-top: 12px; } .why p { color: var(--muted); font-size: 14px; margin-top: 4px; }
 
+  /* pricing */
+  .plans { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; max-width: 860px; margin: 0 auto; }
+  .plan { padding: 28px; border-radius: 22px; border: 1px solid var(--line); background: linear-gradient(180deg, var(--surface-2), var(--surface));
+          display: flex; flex-direction: column; gap: 14px; }
+  .plan.best { border-color: rgba(125,92,250,.55); background: radial-gradient(420px 220px at 50% 0%, rgba(125,92,250,.2), transparent 70%), var(--surface); }
+  .plan .tag { align-self: flex-start; font-size: 12px; font-weight: 600; padding: 4px 10px; border-radius: 999px; background: var(--accent-soft); color: var(--accent-2); }
+  .plan h3 { font-size: 18px; letter-spacing: -.02em; }
+  .plan .price { font-size: 46px; font-weight: 700; letter-spacing: -.04em; line-height: 1; }
+  .plan .price small { font-size: 15px; font-weight: 500; color: var(--muted); letter-spacing: 0; margin-left: 6px; }
+  .plan .btn { width: 100%; margin-top: auto; white-space: normal; text-align: center; height: auto; min-height: 48px; padding: 12px 18px; line-height: 1.3; }
+  .btn.soon { background: var(--surface-3); color: #c9c4d6; border-color: var(--line-2); cursor: default; }
+  .btn.soon:hover { transform: none; box-shadow: none; }
+  .plan .note { font-size: 12.5px; color: var(--muted); text-align: center; margin-top: -4px; }
+  .compare-wrap { max-width: 860px; margin: 40px auto 0; border: 1px solid var(--line); border-radius: 18px; overflow-x: auto; background: var(--surface); }
+  table.compare { width: 100%; border-collapse: collapse; font-size: 14px; min-width: 520px; }
+  .compare th, .compare td { text-align: left; padding: 13px 18px; border-bottom: 1px solid var(--line); }
+  .compare th { font-size: 12.5px; font-weight: 600; color: var(--muted); background: rgba(255,255,255,.02); }
+  .compare td { color: #d6d2e2; }
+  .compare tr:last-child td { border-bottom: 0; }
+  .compare td:first-child { font-weight: 600; color: var(--text); }
+  .compare tr.us td { background: var(--accent-soft); color: #fff; }
+  .compare tr.us td:first-child { color: var(--accent-2); }
+  .fine { max-width: 860px; margin: 12px auto 0; font-size: 12px; color: var(--muted); text-align: center; }
+
   /* faq */
   .faq { max-width: 760px; margin: 0 auto; display: grid; gap: 10px; }
   details { border: 1px solid var(--line); border-radius: 14px; background: var(--surface); padding: 0 18px; }
@@ -267,6 +291,7 @@
     .timeline { grid-column: 2 / 3; }
     .uses { grid-template-columns: 1fr 1fr; }
     .why { grid-template-columns: 1fr 1fr; }
+    .plans { grid-template-columns: 1fr; max-width: 460px; }
     .feature { grid-template-columns: 1fr; gap: 26px; padding: 30px 0; }
     .feature.flip .copy { order: 0; }
     .callout { display: none; }
@@ -292,6 +317,9 @@
     .shot { min-height: 0; padding: 14px; }
     .phone { width: 120px; }
     .tx { font-size: 13.5px; }
+    .plan { padding: 22px; }
+    .compare th, .compare td { padding: 11px 10px; font-size: 12.5px; }
+    table.compare { min-width: 0; }
   }
 </style>
 </head>
@@ -327,6 +355,7 @@
   <div class="links">
     <a class="l" href="#use-cases">Use cases</a>
     <a class="l" href="#features">Features</a>
+    <a class="l" href="#pricing">Pricing</a>
     <a class="l" href="#faq">FAQ</a>
     <a class="l" href="https://github.com/Fazinflo28/capro">GitHub</a>
     <a class="btn small primary" href="https://github.com/Fazinflo28/capro/releases/latest/download/Capro.dmg"><svg><use href="#apple"/></svg>Download</a>
@@ -336,11 +365,11 @@
 <header class="hero">
   <div class="glow"></div>
   <div class="wrap" style="position:relative">
-    <a class="badge reveal" href="https://github.com/Fazinflo28/capro/releases"><b>Free</b>Open source · made for Mac</a>
+    <a class="badge reveal" href="#pricing"><b>7-day free trial</b>Then $19 once · made for Mac</a>
     <h1 class="reveal">Product demos that look <em>professionally edited.</em></h1>
-    <p class="lead reveal">Record your app once. Capro zooms in where you click, smooths your cursor, adds your camera and a clean background — then hands you a link to share. Built for SaaS teams, founders and creators.</p>
+    <p class="lead reveal">Record your app once. Capro zooms in where you click, smooths your cursor, adds your camera and a clean background, then hands you a link to share. Built for SaaS teams, founders and creators.</p>
     <div class="cta reveal">
-      <a class="btn primary" href="https://github.com/Fazinflo28/capro/releases/latest/download/Capro.dmg"><svg><use href="#apple"/></svg>Download for Mac — free</a>
+      <a class="btn primary" href="https://github.com/Fazinflo28/capro/releases/latest/download/Capro.dmg"><svg><use href="#apple"/></svg>Download free trial</a>
       <a class="btn" href="#features"><svg><use href="#i-play"/></svg>See how it works</a>
     </div>
     <div class="meta reveal">
@@ -352,7 +381,7 @@
     <!-- the Capro editor, built in HTML -->
     <div class="stage-wrap reveal" aria-label="The Capro editor">
       <div class="win">
-        <div class="titlebar"><i></i><i></i><i></i><div class="t">Capro — Product demo.mov</div></div>
+        <div class="titlebar"><i></i><i></i><i></i><div class="t">Capro · Product demo.mov</div></div>
         <div class="editor">
           <div class="rail">
             <div><svg><use href="#i-image"/></svg>Background</div>
@@ -462,7 +491,7 @@
       <div class="copy reveal">
         <span class="eyebrow">Camera &amp; layouts</span>
         <h3>Put a face to your product</h3>
-        <p>A camera bubble in any shape — circle, squircle, square, wide or tall — from your Mac camera, a USB webcam, a DJI action cam or your iPhone.</p>
+        <p>A camera bubble in any shape (circle, squircle, square, wide or tall) from your Mac camera, a USB webcam, a DJI action cam or your iPhone.</p>
         <ul class="ticks"><li>16:9, 9:16, 1:1 and Mac-screen exports</li><li>Vertical split screen and freeform layouts for Reels &amp; Shorts</li><li>Camera sync for USB cameras, remembered per camera</li></ul>
       </div>
       <div class="shot reveal">
@@ -482,13 +511,13 @@
       <div class="copy reveal">
         <span class="eyebrow">Edit by transcript</span>
         <h3>Cut mistakes like editing a doc</h3>
-        <p>Capro writes down what you said — on your Mac, automatically. Delete a word and the video is cut to match. Remove every "um" in one click.</p>
+        <p>Capro writes down what you said, on your Mac, automatically. Delete a word and the video is cut to match. Remove every "um" in one click.</p>
         <ul class="ticks"><li>Private on-device speech recognition</li><li>Restore anything you deleted</li><li>The transcript also appears under your shared video</li></ul>
       </div>
       <div class="shot reveal">
         <div class="tx">
           <div class="bar"><span class="on">Delete</span><span>Restore</span><span>Select “um” and “uh”</span></div>
-          So here's the new dashboard. <s>Um,</s> you can see all your <mark>revenue</mark> in one place, <s>uh, like,</s> and click any bar to drill in. <s>Wait, let me — </s> Exports work the same way.
+          So here's the new dashboard. <s>Um,</s> you can see all your <mark>revenue</mark> in one place, <s>uh, like,</s> and click any bar to drill in. <s>Wait, let me... </s> Exports work the same way.
         </div>
       </div>
     </div>
@@ -517,7 +546,7 @@
         <span class="eyebrow">Share links</span>
         <h3>A link that looks like your brand</h3>
         <p>Click Share and Capro uploads to your own Google Drive and copies a short link. People see a clean watch page with a preview card in chat, speed controls and the transcript.</p>
-        <ul class="ticks"><li>Preview card with thumbnail in WhatsApp, iMessage, Slack</li><li>1× to 3× playback, copy link and download</li><li>Your files stay in your Drive — stop sharing any time</li></ul>
+        <ul class="ticks"><li>Preview card with thumbnail in WhatsApp, iMessage, Slack</li><li>1× to 3× playback, copy link and download</li><li>Your files stay in your Drive. Stop sharing any time</li></ul>
       </div>
       <div class="shot reveal">
         <div class="chat">
@@ -539,7 +568,7 @@
     <div class="steps">
       <div class="step reveal"><div class="n">01 · Record</div><h3>Press <span class="kbd">⌘⇧2</span></h3><p>Full screen or one window, with your camera, mic and Mac sound. Pause any time.</p></div>
       <div class="step reveal"><div class="n">02 · Polish</div><h3>It's already edited</h3><p>Zooms, cursor and background are applied for you. Tweak the look, trim and cut words.</p></div>
-      <div class="step reveal"><div class="n">03 · Share</div><h3>Link or MP4</h3><p>Copy a share link, or export 1080p / 4K at up to 60 fps — 16:9, 9:16 or 1:1.</p></div>
+      <div class="step reveal"><div class="n">03 · Share</div><h3>Link or MP4</h3><p>Copy a share link, or export 1080p / 4K at up to 60 fps, in 16:9, 9:16 or 1:1.</p></div>
     </div>
   </div>
 </section>
@@ -548,11 +577,53 @@
   <div class="wrap">
     <div class="head reveal"><span class="eyebrow">Why Capro</span><h2>Pro results, none of the strings</h2></div>
     <div class="why">
-      <div class="reveal"><div class="ic"><svg><use href="#i-heart"/></svg></div><b>Free forever</b><p>No subscription, no watermark, no time limits.</p></div>
-      <div class="reveal"><div class="ic"><svg><use href="#github"/></svg></div><b>Open source</b><p>MIT licensed — read the code, fork it, improve it.</p></div>
+      <div class="reveal"><div class="ic"><svg><use href="#i-heart"/></svg></div><b>$19, once</b><p>No subscription, no watermark, no time limits.</p></div>
+      <div class="reveal"><div class="ic"><svg><use href="#github"/></svg></div><b>Open source</b><p>MIT licensed. Read the code, fork it, improve it.</p></div>
       <div class="reveal"><div class="ic"><svg><use href="#i-shield"/></svg></div><b>Private</b><p>Recordings stay on your Mac. No account, no tracking.</p></div>
-      <div class="reveal"><div class="ic"><svg><use href="#i-bolt"/></svg></div><b>Native &amp; light</b><p>Built in Swift for macOS — fast, and easy on your battery.</p></div>
+      <div class="reveal"><div class="ic"><svg><use href="#i-bolt"/></svg></div><b>Native &amp; light</b><p>Built in Swift for macOS. Fast, and easy on your battery.</p></div>
     </div>
+  </div>
+</section>
+
+<section id="pricing" style="padding-top:20px">
+  <div class="wrap">
+    <div class="head reveal">
+      <span class="eyebrow">Pricing</span>
+      <h2>Everyone else charges a subscription or $45 to $200. Capro is $19, once.</h2>
+      <p class="sub">Try every feature free for 7 days. If you love it, pay once and keep it forever.</p>
+    </div>
+    <div class="plans">
+      <div class="plan reveal">
+        <span class="tag">Start here</span>
+        <h3>7-day free trial</h3>
+        <div class="price">$0<small>for 7 days</small></div>
+        <ul class="ticks"><li>Every feature, nothing held back</li><li>No account, no card needed</li><li>Your recordings stay on your Mac</li></ul>
+        <a class="btn" href="https://github.com/Fazinflo28/capro/releases/latest/download/Capro.dmg"><svg><use href="#apple"/></svg>Download free trial</a>
+      </div>
+      <div class="plan best reveal">
+        <span class="tag">One plan</span>
+        <h3>Capro Lifetime</h3>
+        <div class="price">$19<small>once, forever</small></div>
+        <ul class="ticks"><li>Pay once. No subscription, ever</li><li>Auto zoom, camera, transcript editing, studio sound</li><li>Share links, 4K export, vertical layouts</li></ul>
+        <a class="btn soon" id="buy" href="#pricing" aria-disabled="true">Buy lifetime for $19 (checkout opens soon)</a>
+        <p class="note">Checkout is opening soon. Start your free trial today and buy when it is live.</p>
+      </div>
+    </div>
+    <div class="compare-wrap reveal">
+      <table class="compare">
+        <thead><tr><th>App</th><th>One-time or lifetime</th><th>Subscription</th></tr></thead>
+        <tbody>
+          <tr class="us"><td>Capro</td><td>$19 lifetime</td><td>None. Pay once</td></tr>
+          <tr><td>Screen Studio</td><td>No lifetime plan</td><td>$29/month or $108/year</td></tr>
+          <tr><td>Canvid</td><td>$45 one-time (normally $75)</td><td>$7/month</td></tr>
+          <tr><td>Cap</td><td>$58 one-time desktop license</td><td>$29/year</td></tr>
+          <tr><td>CursorClip</td><td>$70 lifetime</td><td>$29/year</td></tr>
+          <tr><td>ScreenCharm</td><td>$99 one-time</td><td>Not listed</td></tr>
+          <tr><td>FocuSee</td><td>$199.99 lifetime</td><td>$49.99/year</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="fine">Other apps' prices as listed on their websites in November 2026 and may change. Capro is not affiliated with any of these apps.</p>
   </div>
 </section>
 
@@ -560,11 +631,12 @@
   <div class="wrap">
     <div class="head reveal"><span class="eyebrow">FAQ</span><h2>Questions</h2></div>
     <div class="faq">
-      <details class="reveal"><summary>Is Capro really free?</summary><p>Yes. Capro is free and open source under the MIT license — no account, subscription or watermark.</p></details>
+      <details class="reveal"><summary>How much does Capro cost?</summary><p>Every download starts a 7-day free trial with every feature. After that, Capro is $19 once. No subscription, no account and no watermark. Pay once and keep it.</p></details>
+      <details class="reveal"><summary>What happens when the trial ends?</summary><p>Capro asks you to buy the $19 lifetime plan before you record or edit again. Your recordings stay on your Mac either way.</p></details>
       <details class="reveal"><summary>Which Macs does it run on?</summary><p>Any Mac with macOS 14 Sonoma or newer, on Apple silicon or Intel.</p></details>
       <details class="reveal"><summary>macOS says Capro "can't be opened". What do I do?</summary><p>Capro isn't distributed through the App Store, so macOS asks once. Open System Settings → Privacy &amp; Security, scroll down and click <b>Open Anyway</b>. Or run <code>xattr -dr com.apple.quarantine /Applications/Capro.app</code> in Terminal.</p></details>
       <details class="reveal"><summary>Where are my recordings stored?</summary><p>On your Mac, in Movies/Capro (you can change it). Share links upload only the video you share to your own Google Drive.</p></details>
-      <details class="reveal"><summary>Can I record vertical videos for Reels, TikTok and Shorts?</summary><p>Yes — export 9:16 with a split-screen, centered or freeform layout, with your camera in any shape.</p></details>
+      <details class="reveal"><summary>Can I record vertical videos for Reels, TikTok and Shorts?</summary><p>Yes. Export 9:16 with a split-screen, centered or freeform layout, with your camera in any shape.</p></details>
       <details class="reveal"><summary>Can I use a DJI camera or my iPhone as the camera?</summary><p>Yes. USB webcams and action cams in webcam mode, and iPhone via Continuity Camera, all work.</p></details>
     </div>
   </div>
@@ -574,9 +646,9 @@
   <div class="wrap">
     <div class="final reveal">
       <h2>Your next demo, without the editing.</h2>
-      <p class="sub" style="margin:12px auto 0">Free for Mac. Takes a minute to install.</p>
+      <p class="sub" style="margin:12px auto 0">7-day free trial, then $19 once. Takes a minute to install.</p>
       <div class="cta">
-        <a class="btn primary" href="https://github.com/Fazinflo28/capro/releases/latest/download/Capro.dmg"><svg><use href="#i-download"/></svg>Download Capro</a>
+        <a class="btn primary" href="https://github.com/Fazinflo28/capro/releases/latest/download/Capro.dmg"><svg><use href="#i-download"/></svg>Start free trial</a>
         <a class="btn" href="https://github.com/Fazinflo28/capro"><svg><use href="#github"/></svg>View on GitHub</a>
       </div>
     </div>
@@ -602,6 +674,8 @@
       b.appendChild(hb); a.appendChild(ha);
     }
   })();
+  // Buy button: placeholder until checkout is connected
+  document.getElementById("buy").addEventListener("click", function (e) { e.preventDefault(); });
   // smooth fade-in while scrolling
   var io = new IntersectionObserver(function (entries) {
     entries.forEach(function (e) {
