@@ -99,19 +99,54 @@ final class CameraManager: NSObject, AVCaptureVideoDataOutputSampleBufferDelegat
             currentDeviceName = device.localizedName
         }
 
-        if session.canSetSessionPreset(.hd1280x720) {
+        // Pick a light camera mode: about 720p–1080p at 30 fps. USB / action cameras (e.g. DJI) often do not
+        // offer the 720p "preset", and then fell back to 4K — far too heavy to decode + record live (lag).
+        if let format = Self.bestFormat(for: device) {
+            session.sessionPreset = .inputPriority
+            do {
+                try device.lockForConfiguration()
+                device.activeFormat = format
+                if format.videoSupportedFrameRateRanges.contains(where: { $0.minFrameRate <= 30 && 30 <= $0.maxFrameRate }) {
+                    device.activeVideoMinFrameDuration = CMTime(value: 1, timescale: 30)
+                    device.activeVideoMaxFrameDuration = CMTime(value: 1, timescale: 30)
+                }
+                device.unlockForConfiguration()
+                let d = CMVideoFormatDescriptionGetDimensions(format.formatDescription)
+                ErrorLog.shared.note("Camera mode: \(d.width)×\(d.height) @ 30 fps (\(device.localizedName))")
+            } catch {
+                ErrorLog.shared.note("Camera mode could not be set (\(error.localizedDescription)); using a preset")
+                if session.canSetSessionPreset(.hd1280x720) { session.sessionPreset = .hd1280x720 }
+            }
+        } else if session.canSetSessionPreset(.hd1280x720) {
             session.sessionPreset = .hd1280x720        // plenty for the bubble, much lighter than 1080p
         } else if session.canSetSessionPreset(.high) {
             session.sessionPreset = .high
         }
 
         if !session.outputs.contains(output) {
-            output.videoSettings = [kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA]
+            // The camera's own (YUV) format: no costly conversion of every frame; the encoder takes it directly.
+            output.videoSettings = [kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange]
             output.alwaysDiscardsLateVideoFrames = true
             output.setSampleBufferDelegate(self, queue: outputQueue)
             guard session.canAddOutput(output) else { throw RecorderError.setup("The camera output could not be added.") }
             session.addOutput(output)
         }
+    }
+
+    /// The lightest good-looking mode: closest to 1280×720 (never above 1920×1080) that can do 30 fps.
+    static func bestFormat(for device: AVCaptureDevice) -> AVCaptureDevice.Format? {
+        let candidates = device.formats.filter { f in
+            let d = CMVideoFormatDescriptionGetDimensions(f.formatDescription)
+            return d.width >= 960 && d.width <= 1920 && d.height <= 1080
+                && f.videoSupportedFrameRateRanges.contains { $0.maxFrameRate >= 24 }
+        }
+        func score(_ f: AVCaptureDevice.Format) -> Double {
+            let d = CMVideoFormatDescriptionGetDimensions(f.formatDescription)
+            let areaDiff = abs(Double(Int(d.width) * Int(d.height)) - 1280 * 720) / (1280 * 720)
+            let does30 = f.videoSupportedFrameRateRanges.contains { $0.minFrameRate <= 30 && 30 <= $0.maxFrameRate }
+            return areaDiff + (does30 ? 0 : 1)
+        }
+        return candidates.min { score($0) < score($1) }
     }
 
     /// While a sink is set, every camera frame is passed to it (with its host-clock time).

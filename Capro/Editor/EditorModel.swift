@@ -219,7 +219,8 @@ final class EditorModel: ObservableObject {
     var projectName: String { folder.lastPathComponent }
     var sourceAspect: CGFloat { videoSize.width / max(videoSize.height, 1) }
     /// True when the screen fills the frame and follows the cursor (e.g. 9:16 videos).
-    var fillsFrame: Bool { settings.frameFit.fills(outputRatio: settings.aspect.ratio(source: Double(sourceAspect))) }
+    var fillsFrame: Bool { settings.screenFills(outputRatio: settings.aspect.ratio(source: Double(sourceAspect))) }
+    var isVerticalOutput: Bool { RenderSettings.isPortrait(settings.aspect.ratio(source: Double(sourceAspect))) }
 
     /// One click: set the export format (aspect) for a platform.
     func useFormat(_ aspect: OutputAspect) {
@@ -302,6 +303,7 @@ final class EditorModel: ObservableObject {
                     s.cameraSize = cam.size == .small ? 0.22 : (cam.size == .medium ? 0.30 : 0.40)
                     s.cameraMirror = cam.mirrored
                     s.cameraOutline = cam.outline ?? false
+                    s.cameraDelay = CameraDelays.saved(for: cam.deviceName) ?? 0
                 }
                 s.editorInitialized = true
                 if project.zooms.isEmpty && s.autoZoom {
@@ -417,7 +419,9 @@ final class EditorModel: ObservableObject {
                 cameraAsset = camAsset
                 camTrack = try await camAsset.loadTracks(withMediaType: .video).first
                 camLength = try await camAsset.load(.duration).seconds
-                camOffset = cam.startOffsetSeconds
+                // Camera sync: a late camera picture is shown earlier, so lips match the sound.
+                camOffset = cam.startOffsetSeconds - state.settings.cameraDelay
+                still.cameraOffset = camOffset
                 if camTrack != nil {
                     camTarget = comp.addMutableTrack(withMediaType: .video, preferredTrackID: kCMPersistentTrackID_Invalid)
                 }
@@ -603,6 +607,10 @@ final class EditorModel: ObservableObject {
         scheduleSave()
         if old.settings.trimStart != state.settings.trimStart || old.settings.trimEnd != state.settings.trimEnd
             || old.settings.splits != state.settings.splits || old.settings.removedClips != state.settings.removedClips {
+            scheduleRebuild()
+        }
+        if old.settings.cameraDelay != state.settings.cameraDelay {
+            if let device = project?.camera?.deviceName { CameraDelays.save(state.settings.cameraDelay, for: device) }
             scheduleRebuild()
         }
         if old.settings.audioEnhance != state.settings.audioEnhance

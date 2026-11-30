@@ -114,18 +114,30 @@ enum FrameRenderer {
         let pad = CGFloat(s.padding) * shortSide * (16.0 / 9.0)
         let avail = outRect.insetBy(dx: pad, dy: pad)
         // Fit = whole screen visible. Fill = screen cropped to the frame (vertical / square videos).
-        let fills = s.frameFit.fills(outputRatio: Double(O.width / O.height))
+        let outputRatio = Double(O.width / O.height)
+        let fills = s.screenFills(outputRatio: outputRatio)
+        let vertical = s.verticalLayout(outputRatio: outputRatio)
+        // Split screen: the screen sits in the top part, the camera in the bottom part.
+        let splitLine = O.height * CGFloat(1 - min(max(s.splitRatio, 0.25), 0.75))   // y of the divider (CI: y up)
         var R: CGRect
         if fills {
             R = avail
+        } else if vertical == .split {
+            let top = CGRect(x: 0, y: splitLine, width: O.width, height: O.height - splitLine).insetBy(dx: pad, dy: pad)
+            let fit = min(top.width / W, top.height / H)
+            R = CGRect(x: top.midX - W * fit / 2, y: top.midY - H * fit / 2, width: W * fit, height: H * fit)
         } else {
-            let fit = min(avail.width / W, avail.height / H)
+            // Centered (vertical) uses a width slider; landscape fits the whole screen.
+            let widthShare = vertical == .center ? CGFloat(min(max(s.verticalScreenSize, 0.4), 1)) : 1
+            let fit = min(avail.width * widthShare / W, avail.height / H)
             R = CGRect(x: (O.width - W * fit) / 2, y: (O.height - H * fit) / 2, width: W * fit, height: H * fit)
         }
         // Position sliders: slide the screen into the free space (up to the frame edge).
-        let freeX = (O.width - R.width) / 2, freeY = (O.height - R.height) / 2
-        R.origin.x += CGFloat(s.screenOffsetX) * freeX
-        R.origin.y -= CGFloat(s.screenOffsetY) * freeY      // Core Image's y goes up
+        if vertical != .split {
+            let freeX = (O.width - R.width) / 2, freeY = (O.height - R.height) / 2
+            R.origin.x += CGFloat(s.screenOffsetX) * freeX
+            R.origin.y -= CGFloat(s.screenOffsetY) * freeY      // Core Image's y goes up
+        }
         let radius = CGFloat(s.cornerRadius) * shortSide
 
         // 3. Screen content (+ click ripples + cursor), in raw.mov pixel space.
@@ -214,7 +226,22 @@ enum FrameRenderer {
         frame = rounded.composited(over: frame)
 
         // 6. Camera bubble
-        if s.showCamera, snap.hasCamera, let camera {
+        if s.showCamera, snap.hasCamera, let camera, vertical == .split {
+            // Split screen: the camera is its own part of the frame (it does not shrink during zooms).
+            let bottom = CGRect(x: 0, y: 0, width: O.width, height: splitLine).insetBy(dx: pad, dy: pad)
+            var target = bottom
+            if !s.splitCameraFill {
+                let aspect = CGFloat(s.cameraAspect.value)
+                var h = bottom.height * CGFloat(min(max(s.splitCameraSize, 0.2), 1))
+                var w = h * aspect
+                if w > bottom.width { w = bottom.width; h = w / aspect }
+                target = CGRect(x: bottom.midX - w / 2, y: bottom.midY - h / 2, width: w, height: h)
+            }
+            if target.width > 4 && target.height > 4 {
+                frame = cameraImage(camera, settings: s, outputSize: O, sizeFactor: 1, alpha: 1, target: target)
+                    .composited(over: frame)
+            }
+        } else if s.showCamera, snap.hasCamera, let camera {
             let amount = hasMotion ? snap.motion.zoomAmount[i] : 0
             var sizeFactor: CGFloat = 1
             var alpha: CGFloat = 1
@@ -231,8 +258,10 @@ enum FrameRenderer {
         return frame.cropped(to: outRect)
     }
 
+    /// `target`: draw the camera exactly in this rectangle (split screen). Otherwise it is placed with the
+    /// size / position grid / offset settings.
     private static func cameraImage(_ source: CIImage, settings s: RenderSettings, outputSize O: CGSize,
-                                    sizeFactor: CGFloat, alpha: CGFloat) -> CIImage {
+                                    sizeFactor: CGFloat, alpha: CGFloat, target: CGRect? = nil) -> CIImage {
         var cam = ColorCube.apply(s.cameraGrade, to: source)
         cam = cam.transformed(by: CGAffineTransform(translationX: -cam.extent.minX, y: -cam.extent.minY))
         let cw = cam.extent.width, ch = cam.extent.height
@@ -240,7 +269,7 @@ enum FrameRenderer {
             cam = cam.transformed(by: CGAffineTransform(scaleX: -1, y: 1).translatedBy(x: -cw, y: 0))
         }
         // Crop to the bubble's aspect (centre crop)
-        let aspect = CGFloat(s.cameraAspect.value)
+        let aspect = target.map { $0.width / max($0.height, 1) } ?? CGFloat(s.cameraAspect.value)
         var cropW = cw, cropH = cw / aspect
         if cropH > ch { cropH = ch; cropW = ch * aspect }
         let crop = CGRect(x: (cw - cropW) / 2, y: (ch - cropH) / 2, width: cropW, height: cropH)
@@ -254,9 +283,10 @@ enum FrameRenderer {
         if w > O.width * 0.9 { w = O.width * 0.9; h = w / aspect }
         let off = CGFloat(s.cameraOffset) * shortSide * (16.0 / 9.0)
         let col = s.cameraPosition % 3, row = s.cameraPosition / 3
-        let x: CGFloat = col == 0 ? off : (col == 1 ? (O.width - w) / 2 : O.width - w - off)
+        var x: CGFloat = col == 0 ? off : (col == 1 ? (O.width - w) / 2 : O.width - w - off)
         let yTop: CGFloat = row == 0 ? off : (row == 1 ? (O.height - h) / 2 : O.height - h - off)
-        let y = O.height - yTop - h
+        var y = O.height - yTop - h
+        if let target { x = target.minX; y = target.minY; w = target.width; h = target.height }
         let k = w / cropW
         cam = cam.transformed(by: CGAffineTransform(scaleX: k, y: k))
             .transformed(by: CGAffineTransform(translationX: x, y: y))

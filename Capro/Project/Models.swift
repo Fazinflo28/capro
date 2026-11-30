@@ -177,6 +177,26 @@ enum CameraAspect: String, Codable, CaseIterable, Identifiable {
     var value: Double { self == .square ? 1 : (self == .wide ? 16.0 / 9.0 : 3.0 / 4.0) }
 }
 
+/// How a vertical (9:16) video is laid out. The screen recording always stays horizontal (except "Follow").
+enum VerticalLayout: String, Codable, CaseIterable, Identifiable {
+    case split, center, follow
+    var id: String { rawValue }
+    var label: String {
+        switch self {
+        case .split: return "Split screen"
+        case .center: return "Centered"
+        case .follow: return "Follow cursor"
+        }
+    }
+    var subtitle: String {
+        switch self {
+        case .split: return "Screen on top, you below"
+        case .center: return "Screen in the middle, camera on top"
+        case .follow: return "Screen fills the frame and follows your cursor"
+        }
+    }
+}
+
 enum CameraZoomBehavior: String, Codable, CaseIterable, Identifiable {
     case nothing, reduce, hide
     var id: String { rawValue }
@@ -330,6 +350,7 @@ struct RenderSettings: Codable, Equatable {
     var cameraPosition: Int = 6               // 0…8, row by row from top-left (6 = bottom-left)
     var cameraMirror = true
     var cameraOutline = false                 // thin white line around the camera
+    var cameraDelay: Double = 0               // camera sync: how late the camera picture arrives (seconds)
     var cameraShadow = false                  // soft shadow under the camera
     var cameraRoundness: Double = 1           // 1 = circle (for square)
     var cameraOffset: Double = 0.03           // fraction of output width
@@ -348,6 +369,12 @@ struct RenderSettings: Codable, Equatable {
     var audioEnhance = false                  // "Enhance voice": cleaner, louder, even microphone
     // Color grading (look + adjustments), separately for the screen and the camera
     var screenGrade = ColorGrade()
+    // Vertical (9:16) layout
+    var verticalLayout: VerticalLayout = .split
+    var splitRatio: Double = 0.5              // part of the height used by the screen (split screen)
+    var splitCameraFill = true                // camera fills the whole bottom area (split screen)
+    var splitCameraSize: Double = 0.85        // camera size inside the bottom area when not filling
+    var verticalScreenSize: Double = 1        // screen width in "Centered" (1 = full width)
     var cameraGrade = ColorGrade()
     var audioBoostDB: Double = 0              // extra voice volume, 0…+12 dB (made into the processed mic file)
     var systemVolume: Double = 0.8
@@ -410,6 +437,7 @@ extension RenderSettings {
         cameraPosition = c.value(.cameraPosition, d.cameraPosition)
         cameraMirror = c.value(.cameraMirror, d.cameraMirror)
         cameraOutline = c.value(.cameraOutline, d.cameraOutline)
+        cameraDelay = c.value(.cameraDelay, d.cameraDelay)
         cameraShadow = c.value(.cameraShadow, d.cameraShadow)
         cameraRoundness = c.value(.cameraRoundness, d.cameraRoundness)
         cameraOffset = c.value(.cameraOffset, d.cameraOffset)
@@ -422,6 +450,11 @@ extension RenderSettings {
         micVolume = c.value(.micVolume, d.micVolume)
         audioEnhance = c.value(.audioEnhance, d.audioEnhance)
         screenGrade = c.value(.screenGrade, d.screenGrade)
+        verticalLayout = c.value(.verticalLayout, d.verticalLayout)
+        splitRatio = c.value(.splitRatio, d.splitRatio)
+        splitCameraFill = c.value(.splitCameraFill, d.splitCameraFill)
+        splitCameraSize = c.value(.splitCameraSize, d.splitCameraSize)
+        verticalScreenSize = c.value(.verticalScreenSize, d.verticalScreenSize)
         cameraGrade = c.value(.cameraGrade, d.cameraGrade)
         audioBoostDB = c.value(.audioBoostDB, d.audioBoostDB)
         systemVolume = c.value(.systemVolume, d.systemVolume)
@@ -535,4 +568,36 @@ struct EventsFile: Codable {
     var moves: [MouseSample]
     var clicks: [ClickEvent]
     var cameraBubble: [BubbleSample]
+}
+
+
+extension RenderSettings {
+    /// Is this output portrait (taller than wide)? Then the vertical layout is used.
+    static func isPortrait(_ outputRatio: Double) -> Bool { outputRatio < 0.9 }
+
+    /// The vertical layout in use for this output, or nil for landscape / square videos.
+    func verticalLayout(outputRatio: Double) -> VerticalLayout? {
+        Self.isPortrait(outputRatio) ? verticalLayout : nil
+    }
+
+    /// Does the screen fill (crop to) the frame? In vertical videos only "Follow cursor" does.
+    func screenFills(outputRatio: Double) -> Bool {
+        if let v = verticalLayout(outputRatio: outputRatio) { return v == .follow }
+        return frameFit.fills(outputRatio: outputRatio)
+    }
+}
+
+
+/// Camera sync remembered per camera (USB cameras like DJI deliver pictures a little late).
+enum CameraDelays {
+    private static let key = "camera.delays"
+    static func saved(for device: String) -> Double? {
+        (UserDefaults.standard.dictionary(forKey: key) as? [String: Double])?[device]
+    }
+    static func save(_ delay: Double, for device: String) {
+        guard !device.isEmpty else { return }
+        var all = (UserDefaults.standard.dictionary(forKey: key) as? [String: Double]) ?? [:]
+        all[device] = delay
+        UserDefaults.standard.set(all, forKey: key)
+    }
 }

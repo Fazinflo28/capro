@@ -142,6 +142,9 @@ struct BackgroundPanel: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             PanelHeader(title: "Background", icon: "photo.on.rectangle.angled")
+            if model.isVerticalOutput {
+                VerticalLayoutSection(model: model)
+            }
             PanelSection {
                 ChipPicker(options: BackgroundKind.allCases, selection: $model.state.settings.backgroundKind) { $0.label }
 
@@ -505,6 +508,16 @@ struct CameraPanel: View {
                               isOn: $model.state.settings.cameraOutline)
                     ToggleRow(title: "Shadow", icon: "shadow",
                               isOn: $model.state.settings.cameraShadow)
+                }
+
+                PanelSection {
+                    SliderRow(title: "Camera sync", icon: "waveform.and.person.filled",
+                              subtitle: "If your lips move after the sound (USB cameras like DJI are often a little late), drag right until they match. Remembered for this camera.",
+                              value: $model.state.settings.cameraDelay, range: -0.3...1.0, defaultValue: 0,
+                              format: { v in
+                                  let ms = Int((v * 1000).rounded())
+                                  return ms == 0 ? "In sync" : (ms > 0 ? "\(ms) ms late" : "\(-ms) ms early")
+                              })
                 }
 
                 PanelSection {
@@ -1034,5 +1047,135 @@ struct WordFlow: Layout {
             x += size.width + spacing
             lineHeight = max(lineHeight, size.height)
         }
+    }
+}
+
+
+// MARK: - Vertical layout (9:16)
+
+/// Split screen / Centered / Follow cursor, with sizes and camera shapes. Only shown for vertical videos.
+struct VerticalLayoutSection: View {
+    @ObservedObject var model: EditorModel
+
+    private var layout: VerticalLayout { model.settings.verticalLayout }
+
+    var body: some View {
+        PanelSection {
+            Text("Vertical layout").font(.system(size: 12, weight: .semibold))
+            HStack(spacing: 6) {
+                ForEach(VerticalLayout.allCases) { option in
+                    Button {
+                        withAnimation(Theme.spring) { model.state.settings.verticalLayout = option }
+                    } label: {
+                        VStack(spacing: 5) {
+                            LayoutGlyph(layout: option, selected: layout == option)
+                            Text(option.label).font(.system(size: 10, weight: .medium)).lineLimit(1).minimumScaleFactor(0.8)
+                        }
+                        .padding(6)
+                        .frame(maxWidth: .infinity)
+                        .background(RoundedRectangle(cornerRadius: 9, style: .continuous)
+                            .fill(layout == option ? Theme.accentSoft : Color.white.opacity(0.03)))
+                        .overlay(RoundedRectangle(cornerRadius: 9, style: .continuous)
+                            .strokeBorder(layout == option ? Theme.accent : Theme.hairline, lineWidth: layout == option ? 1.5 : 1))
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            Text(layout.subtitle).font(.system(size: 10.5)).foregroundStyle(.secondary)
+
+            switch layout {
+            case .split:
+                SliderRow(title: "Screen area", icon: "rectangle.split.1x2", subtitle: "How much of the height the screen gets",
+                          value: $model.state.settings.splitRatio, range: 0.3...0.7, defaultValue: 0.5)
+                if model.hasCamera {
+                    ToggleRow(title: "Camera fills the bottom", icon: "rectangle.bottomhalf.filled",
+                              isOn: $model.state.settings.splitCameraFill)
+                    if !model.settings.splitCameraFill {
+                        cameraShapes
+                        SliderRow(title: "Camera size", icon: "person.crop.square",
+                                  value: $model.state.settings.splitCameraSize, range: 0.3...1, defaultValue: 0.85)
+                    }
+                    SliderRow(title: "Camera roundness", icon: "circle.dashed",
+                              value: $model.state.settings.cameraRoundness, range: 0...1, defaultValue: 0.3)
+                }
+            case .center:
+                SliderRow(title: "Screen size", icon: "arrow.left.and.right",
+                          value: $model.state.settings.verticalScreenSize, range: 0.5...1, defaultValue: 1)
+                SliderRow(title: "Screen position", icon: "arrow.up.and.down", subtitle: "Move the screen up or down",
+                          value: $model.state.settings.screenOffsetY, range: -1...1, defaultValue: 0,
+                          format: { $0 == 0 ? "Middle" : ($0 < 0 ? "Up \(Int(-$0 * 100))%" : "Down \(Int($0 * 100))%") })
+                if model.hasCamera {
+                    cameraShapes
+                    SliderRow(title: "Camera size", icon: "person.crop.square",
+                              value: $model.state.settings.cameraSize, range: 0.15...0.9, defaultValue: 0.45)
+                    Text("Place the camera with Camera → Camera position.")
+                        .font(.system(size: 10.5)).foregroundStyle(.secondary)
+                }
+            case .follow:
+                Text("The screen is cropped to fill the vertical frame and pans with your cursor.")
+                    .font(.system(size: 10.5)).foregroundStyle(.secondary)
+            }
+        }
+    }
+
+    /// Wide / Square / Circle / Tall — the same shapes as the Camera tab.
+    private var cameraShapes: some View {
+        HStack(spacing: 6) {
+            ForEach([BubbleShape.wide, .square, .circle, .tall]) { shape in
+                let selected = BubbleShape.matching(aspect: model.settings.cameraAspect,
+                                                    roundness: model.settings.cameraRoundness) == shape
+                Button {
+                    withAnimation(Theme.spring) {
+                        model.state.settings.cameraAspect = shape.aspect
+                        model.state.settings.cameraRoundness = shape.roundness
+                    }
+                } label: {
+                    VStack(spacing: 4) {
+                        BubbleGlyph(aspect: shape.aspect.value, roundness: shape.roundness, height: 18)
+                            .frame(height: 22)
+                        Text(shape.label).font(.system(size: 10))
+                    }
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 5)
+                    .background(RoundedRectangle(cornerRadius: 8, style: .continuous)
+                        .fill(selected ? Theme.accentSoft : Color.white.opacity(0.03)))
+                    .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous)
+                        .strokeBorder(selected ? Theme.accent : Theme.hairline))
+                }
+                .buttonStyle(.plain)
+            }
+        }
+    }
+}
+
+/// Tiny drawing of each vertical layout.
+private struct LayoutGlyph: View {
+    let layout: VerticalLayout
+    let selected: Bool
+
+    var body: some View {
+        let tint = selected ? Theme.accent : Color.white.opacity(0.45)
+        ZStack {
+            RoundedRectangle(cornerRadius: 4, style: .continuous)
+                .strokeBorder(Color.white.opacity(0.35), lineWidth: 1)
+            switch layout {
+            case .split:
+                VStack(spacing: 2) {
+                    RoundedRectangle(cornerRadius: 1.5).fill(tint).frame(width: 20, height: 12)
+                    Spacer().frame(height: 3)
+                    RoundedRectangle(cornerRadius: 2).fill(tint.opacity(0.6)).frame(width: 20, height: 16)
+                        .overlay(Image(systemName: "person.fill").font(.system(size: 8)).foregroundStyle(.black.opacity(0.6)))
+                }
+            case .center:
+                ZStack(alignment: .bottomTrailing) {
+                    RoundedRectangle(cornerRadius: 1.5).fill(tint).frame(width: 20, height: 12)
+                    Circle().fill(tint.opacity(0.7)).frame(width: 9, height: 9).offset(x: 2, y: 14)
+                }
+            case .follow:
+                RoundedRectangle(cornerRadius: 2).fill(tint).frame(width: 22, height: 40)
+                    .overlay(Image(systemName: "cursorarrow").font(.system(size: 9)).foregroundStyle(.black.opacity(0.6)))
+            }
+        }
+        .frame(width: 28, height: 48)
     }
 }
