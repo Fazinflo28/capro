@@ -273,8 +273,6 @@
     var f = document.createElement("iframe");
     f.src = "https://drive.google.com/file/d/" + data.v + "/preview"; f.allow = "autoplay; fullscreen"; f.allowFullscreen = true;
     player.innerHTML = ""; player.appendChild(f);
-    note.style.display = "block";
-    note.textContent = "Playing in Google Drive's player. Just uploaded? The video can take a few minutes to process.";
   }
   video.onerror = fallback;
   setTimeout(function () { if (!video.duration || video.readyState === 0) fallback(); }, 9000);
