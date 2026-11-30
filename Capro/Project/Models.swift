@@ -528,6 +528,7 @@ struct ShareRecord: Codable, Equatable, Identifiable {
     var date: Date
     var fileName: String
     var isPublic: Bool
+    var pageCode: String?          // Capro share page on GitHub Pages (short link + preview card)
     var id: String { fileID }
 }
 

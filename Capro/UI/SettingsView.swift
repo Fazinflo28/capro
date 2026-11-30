@@ -112,7 +112,78 @@ struct SharePageSettingsRow: View {
                         NSWorkspace.shared.open(url)
                     }
                 }
+                Divider().padding(.vertical, 4)
+                GitHubPagesSettings()
             }
+        }
+    }
+}
+
+/// Short links + WhatsApp/iMessage preview cards + transcript, published on your GitHub Pages site.
+struct GitHubPagesSettings: View {
+    @AppStorage(GitHubPages.repoKey) private var repo = ""
+    @State private var token = ""
+    @State private var hasToken = GitHubPages.token != nil
+    @State private var status: String?
+    @State private var ok = false
+    @State private var checking = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Short links with a preview card").font(.system(size: 13, weight: .semibold))
+            Text("For every share, Capro adds a small page for that video to your Capro website: a short link like …github.io/capro/v/k3x9pq/, a card with the video's thumbnail in WhatsApp and iMessage, and the transcript under the player.")
+                .font(.caption).foregroundStyle(.secondary)
+            TextField("Repository — default: \(GitHubPages.defaultRepo)", text: $repo)
+                .textFieldStyle(.roundedBorder)
+            HStack {
+                SecureField(hasToken ? "Token saved in Keychain — paste a new one to replace" : "GitHub token (github_pat_…)", text: $token)
+                    .textFieldStyle(.roundedBorder)
+                Button(checking ? "Checking…" : "Save & Test") { save() }
+                    .disabled(checking || (token.isEmpty && !hasToken))
+            }
+            if let status {
+                Label(status, systemImage: ok ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
+                    .font(.caption).foregroundStyle(ok ? .green : .orange)
+            }
+            DisclosureGroup("How to make the token (2 minutes, once)") {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("1. Click Create token below (signed in to GitHub as the repository owner).")
+                    Text("2. Token name: Capro. Expiration: your choice (No expiration is easiest).")
+                    Text("3. Repository access: Only select repositories → \(GitHubPages.repo.split(separator: "/").last.map(String.init) ?? "capro").")
+                    Text("4. Permissions → Repository permissions → Contents: Read and write.")
+                    Text("5. Generate token, copy it, paste it above and click Save & Test.")
+                    Button("Create token on GitHub") {
+                        NSWorkspace.shared.open(URL(string: "https://github.com/settings/personal-access-tokens/new")!)
+                    }
+                    .padding(.top, 4)
+                }
+                .font(.caption).foregroundStyle(.secondary)
+                .padding(.top, 4)
+            }
+            .font(.caption)
+            if hasToken {
+                Button("Remove token", role: .destructive) {
+                    GitHubPages.setToken(nil); hasToken = false; status = nil
+                }
+                .font(.caption)
+            }
+        }
+    }
+
+    private func save() {
+        if !token.isEmpty { GitHubPages.setToken(token); token = ""; hasToken = true }
+        checking = true
+        status = nil
+        Task { @MainActor in
+            do {
+                try await GitHubPages.check()
+                ok = true
+                status = "Connected to \(GitHubPages.repo). Share links now get a preview card and transcript."
+            } catch {
+                ok = false
+                status = error.localizedDescription
+            }
+            checking = false
         }
     }
 }

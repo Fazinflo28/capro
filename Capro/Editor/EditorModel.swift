@@ -872,6 +872,11 @@ final class EditorModel: ObservableObject {
             let account = GoogleDriveAccount.shared
             try await DriveUploader.stopSharing(fileID: record.fileID, permissionID: permissionID,
                                                 token: { try await account.validAccessToken() })
+            if let code = record.pageCode {
+                do { try await GitHubPages.remove(code: code) } catch {
+                    report("Sharing stopped, but the share page could not be removed from GitHub: \(error.localizedDescription)")
+                }
+            }
             guard var project else { return }
             project.shares = project.shares?.map { r in
                 var copy = r

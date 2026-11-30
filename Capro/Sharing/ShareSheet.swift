@@ -126,6 +126,12 @@ struct ShareSheet: View {
                 }
                 Text("Google Drive may need a few minutes to process a new video before it plays smoothly.")
                     .font(.caption).foregroundStyle(.secondary)
+                if let warning = job.warning {
+                    Label(warning, systemImage: "exclamationmark.triangle").font(.system(size: 11)).foregroundStyle(.orange)
+                } else if !GitHubPages.isConfigured && DriveUploader.usesSharePage {
+                    Label("Want a short link with a preview card and transcript? Add your GitHub token in Settings (⌘,) → Share page.",
+                          systemImage: "sparkles").font(.system(size: 11)).foregroundStyle(Theme.lilac)
+                }
                 if !DriveUploader.usesSharePage {
                     Label("Want a Capro page instead of a Drive link (like Loom)? Turn it on in Settings (⌘,) → Share page.",
                           systemImage: "sparkles")
