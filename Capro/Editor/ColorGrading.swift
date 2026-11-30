@@ -110,7 +110,7 @@ struct ColorGrade: Codable, Equatable, Hashable {
 /// Turns a grade into a 3D color lookup table (Core Image color cube) — fast on the GPU and identical in
 /// preview and export. Tables are cached, so moving a slider only rebuilds one small table.
 enum ColorCube {
-    private static let size = 33
+    private static let size = 32          // Core Image color cubes must be a power of 2 (33 made the filter do nothing)
     private static let lock = NSLock()
     nonisolated(unsafe) private static var cache: [ColorGrade: Data] = [:]
     private static let space = CGColorSpace(name: CGColorSpace.sRGB)!
@@ -122,7 +122,25 @@ enum ColorCube {
         f.cubeDimension = Float(size)
         f.cubeData = data(for: grade)
         f.colorSpace = space
-        return (f.outputImage ?? image).cropped(to: image.extent)
+        guard let out = f.outputImage else {
+            // Backup: the same table through the plain color cube filter.
+            let backup = CIFilter.colorCube()
+            backup.inputImage = image
+            backup.cubeDimension = Float(size)
+            backup.cubeData = data(for: grade)
+            if let out2 = backup.outputImage { return out2.cropped(to: image.extent) }
+            reportFailureOnce()
+            return image
+        }
+        return out.cropped(to: image.extent)
+    }
+
+    nonisolated(unsafe) private static var reported = false
+    private static func reportFailureOnce() {
+        lock.lock(); defer { lock.unlock() }
+        guard !reported else { return }
+        reported = true
+        ErrorLog.shared.note("Color grading: Core Image refused the color table")
     }
 
     private static func data(for grade: ColorGrade) -> Data {

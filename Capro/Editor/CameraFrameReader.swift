@@ -23,8 +23,13 @@ final class CameraFrameReader {
     func frame(at t: Double) -> CVPixelBuffer? {
         guard t >= 0 else { return nil }
         let behind = current.map { t < $0.pts - 0.05 } ?? false
-        let farAhead = current.map { t > $0.pts + 1.0 } ?? false
-        if reader == nil || behind || farAhead || (finished && current == nil) { restart(at: t) }
+        // Past the end of camera.mov (the camera stops a moment before the screen): just keep the last
+        // picture. Before, this re-opened the file on EVERY frame, which made the end of videos lag.
+        if finished && !behind, let current, t >= current.pts { return current.buffer }
+        let farAhead = !finished && (current.map { t > $0.pts + 1.0 } ?? false)
+        if reader == nil || behind || farAhead || (finished && current == nil && t < lastRestartTime) {
+            restart(at: t)
+        }
         while true {
             if pending == nil { pending = readNext() }
             guard let next = pending else { break }
@@ -33,7 +38,10 @@ final class CameraFrameReader {
         return current?.buffer
     }
 
+    private var lastRestartTime = Double.infinity
+
     private func restart(at t: Double) {
+        lastRestartTime = t
         reader?.cancelReading()
         reader = nil; output = nil; current = nil; pending = nil; finished = false
         guard let asset, let newReader = try? AVAssetReader(asset: asset) else { return }
