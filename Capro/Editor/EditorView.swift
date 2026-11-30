@@ -90,7 +90,7 @@ struct EditorView: View {
 
             HStack(spacing: 8) {
                 Image(nsImage: NSApp.applicationIconImage).resizable().frame(width: 22, height: 22)
-                Text("CAPRO").font(.system(size: 14, weight: .heavy, design: .rounded)).tracking(2)
+                Text("Capro").font(Theme.logo(16)).tracking(-0.2)
             }
         }
         .frame(height: 34)

@@ -8,6 +8,7 @@ struct CaproApp: App {
 
     init() {
         Migration.run()
+        AppFonts.register()
         CrashReporter.install()
     }
 

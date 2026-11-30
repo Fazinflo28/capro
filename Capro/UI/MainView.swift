@@ -111,7 +111,7 @@ struct MainView: View {
                 .frame(width: 50, height: 50)
             VStack(alignment: .leading, spacing: 2) {
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
-                    Text("Capro").font(.system(size: 21, weight: .bold, design: .rounded))
+                    Text("Capro").font(Theme.logo(22)).tracking(-0.3)
                     Text(AppInfo.version).font(.system(size: 11, weight: .semibold, design: .rounded))
                         .foregroundStyle(.secondary)
                         .padding(.horizontal, 6).padding(.vertical, 2)
