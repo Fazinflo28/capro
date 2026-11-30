@@ -70,6 +70,31 @@ final class BackgroundCache: @unchecked Sendable {
         lock.unlock()
         return image
     }
+
+    private var shadows: [String: CIImage] = [:]
+
+    /// The screen's soft shadow, drawn once per layout and kept as a plain picture.
+    func shadow(rect R: CGRect, radius: CGFloat, strength: Double, shortSide: CGFloat, outRect: CGRect) -> CIImage {
+        func r(_ v: CGFloat) -> Int { Int((v * 2).rounded()) }
+        let key = "\(r(R.minX)),\(r(R.minY)),\(r(R.width)),\(r(R.height))-\(r(radius))-\(Int(strength * 1000))-\(r(outRect.width))x\(r(outRect.height))"
+        lock.lock()
+        if let cached = shadows[key] { lock.unlock(); return cached }
+        lock.unlock()
+        var image = FrameRenderer.roundedRect(R, radius: radius, color: CIColor(red: 0, green: 0, blue: 0, alpha: CGFloat(0.75 * strength)))
+            .transformed(by: CGAffineTransform(translationX: 0, y: -shortSide * 0.012))
+            .clampedToExtent()
+            .applyingGaussianBlur(sigma: Double(shortSide) * 0.03 * (0.4 + strength))
+            .cropped(to: outRect)
+        if let cg = Self.context.createCGImage(image, from: outRect, format: .RGBA8,
+                                               colorSpace: CGColorSpace(name: CGColorSpace.sRGB)) {
+            image = CIImage(cgImage: cg).transformed(by: CGAffineTransform(translationX: outRect.minX, y: outRect.minY))
+        }
+        lock.lock()
+        if shadows.count > 6 { shadows.removeAll() }
+        shadows[key] = image
+        lock.unlock()
+        return image
+    }
 }
 
 /// Holds the current snapshot of every open editor, so the video compositor (which AVFoundation
@@ -269,11 +294,10 @@ enum FrameRenderer {
 
         // 5. Shadow + rounded screen
         if s.shadow > 0.01 {
-            let shadowShape = roundedRect(R, radius: radius, color: CIColor(red: 0, green: 0, blue: 0, alpha: CGFloat(0.75 * s.shadow)))
-                .transformed(by: CGAffineTransform(translationX: 0, y: -shortSide * 0.012))
-                .clampedToExtent()
-                .applyingGaussianBlur(sigma: Double(shortSide) * 0.03 * (0.4 + s.shadow))
-                .cropped(to: outRect)
+            // The blurred shadow only changes when the layout changes (not during zooms), so it is drawn once
+            // and reused — blurring it again for every frame was one of the heaviest steps in playback.
+            let shadowShape = snap.backgroundCache.shadow(rect: R, radius: radius, strength: s.shadow,
+                                                          shortSide: shortSide, outRect: outRect)
             frame = shadowShape.composited(over: frame)
         }
         let mask = roundedRect(R, radius: radius, color: .white)
@@ -409,8 +433,14 @@ final class ProCompositor: NSObject, AVVideoCompositing {
     private var renderContext: AVVideoCompositionRenderContext?
     private var cameraReader: CameraFrameReader?     // only used on `queue`
 
+    /// Take the decoder's own YUV frames (Core Image reads them directly on the GPU). Asking for BGRA made
+    /// the decoder convert every full-size Retina frame first — a big part of the editor's playback lag.
     var sourcePixelBufferAttributes: [String: any Sendable]? {
-        [kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA]
+        [kCVPixelBufferPixelFormatTypeKey as String: [
+            kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange,
+            kCVPixelFormatType_420YpCbCr8BiPlanarFullRange,
+            kCVPixelFormatType_32BGRA,
+        ] as [UInt32]]
     }
 
     var requiredPixelBufferAttributesForRenderContext: [String: any Sendable] {

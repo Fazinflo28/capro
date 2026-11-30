@@ -46,7 +46,7 @@ final class CameraFrameReader {
         reader = nil; output = nil; current = nil; pending = nil; finished = false
         guard let asset, let newReader = try? AVAssetReader(asset: asset) else { return }
         let out = AVAssetReaderTrackOutput(track: track, outputSettings: [
-            kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA,
+            kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange,   // no conversion; Core Image reads YUV
         ])
         out.alwaysCopiesSampleData = false
         var ok = false

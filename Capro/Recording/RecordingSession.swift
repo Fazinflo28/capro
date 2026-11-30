@@ -2,6 +2,7 @@
 @preconcurrency import CoreMedia
 import Foundation
 @preconcurrency import ScreenCaptureKit
+import VideoToolbox
 
 enum CaptureSource {
     case display(SCDisplay)
@@ -119,6 +120,11 @@ final class RecordingSession: NSObject, SCStreamOutput, SCStreamDelegate, AVCapt
     private var micGaveUp = false
     private var warnings: [String] = []
     private var lastResumeDate = Date()
+    /// Copies screen frames on the GPU (hardware pixel transfer) instead of the processor.
+    private var transfer: VTPixelTransferSession?
+    /// Called on the main thread when the disk is nearly full: Capro stops and saves the recording.
+    var onDiskFull: (() -> Void)?
+    private var diskFullHandled = false
 
     init(request: RecordingRequest) {
         self.request = request
@@ -150,6 +156,9 @@ final class RecordingSession: NSObject, SCStreamOutput, SCStreamDelegate, AVCapt
             throw RecorderError.setup("The selected area is too small (\(width)×\(height)).")
         }
         videoSize = CGSize(width: width, height: height)
+        if let free = Self.freeBytes(at: request.folder), free < 3_000_000_000 {
+            throw RecorderError.setup("Your disk has only \(free / 1_000_000) MB free. Free up at least 3 GB, then record again.")
+        }
 
         // 2. Capture settings: 60 fps, real cursor hidden, optional Mac audio
         let config = SCStreamConfiguration()
@@ -157,9 +166,12 @@ final class RecordingSession: NSObject, SCStreamOutput, SCStreamDelegate, AVCapt
         config.height = height
         config.minimumFrameInterval = CMTime(value: 1, timescale: fps)
         config.showsCursor = false
-        config.pixelFormat = kCVPixelFormatType_32BGRA
+        // YUV 4:2:0 — the format the video encoder works in. 2.7× less data per frame than BGRA and no
+        // colour conversion before encoding: the biggest saving for long, smooth recordings.
+        config.pixelFormat = kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange
+        config.colorMatrix = CGDisplayStream.yCbCrMatrix_ITU_R_709_2
         config.colorSpaceName = CGColorSpace.sRGB
-        config.queueDepth = 8
+        config.queueDepth = 6
         config.capturesAudio = request.recordSystemAudio
         if request.recordSystemAudio {
             config.sampleRate = 48_000
@@ -231,8 +243,10 @@ final class RecordingSession: NSObject, SCStreamOutput, SCStreamDelegate, AVCapt
         writer.movieFragmentInterval = CMTime(seconds: 5, preferredTimescale: 600)
 
         // HEVC handles very large Retina screens (H.264 cannot go above ~4K).
+        // Screen content compresses very well: ~0.03 bits per pixel keeps text sharp while a 1–2 hour
+        // recording stays a manageable size (about 5–16 GB per hour instead of 15–60 GB before).
         let pixelsPerSecond = Double(width * height) * Double(fps)
-        let bitrate = Int(min(max(pixelsPerSecond * 0.08, 10_000_000), 150_000_000))
+        let bitrate = Int(min(max(pixelsPerSecond * 0.03, 5_000_000), 36_000_000))
         let videoSettings: [String: Any] = [
             AVVideoCodecKey: AVVideoCodecType.hevc,
             AVVideoWidthKey: width,
@@ -256,7 +270,7 @@ final class RecordingSession: NSObject, SCStreamOutput, SCStreamDelegate, AVCapt
         // Our own pool of frame buffers: every screen picture is copied into one of these, because
         // ScreenCaptureKit re-uses its buffers (keeping them caused torn / out-of-order "glitch" frames).
         let adaptor = AVAssetWriterInputPixelBufferAdaptor(assetWriterInput: videoInput, sourcePixelBufferAttributes: [
-            kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA,
+            kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange,
             kCVPixelBufferWidthKey as String: width,
             kCVPixelBufferHeightKey as String: height,
             kCVPixelBufferIOSurfacePropertiesKey as String: [:] as [String: Any],
@@ -285,6 +299,12 @@ final class RecordingSession: NSObject, SCStreamOutput, SCStreamDelegate, AVCapt
         self.writer = writer
         self.videoInput = videoInput
         self.adaptor = adaptor
+        var session: VTPixelTransferSession?
+        if VTPixelTransferSessionCreate(allocator: nil, pixelTransferSessionOut: &session) == noErr {
+            transfer = session
+        } else {
+            ErrorLog.shared.note("GPU frame copy not available; using the processor")
+        }
     }
 
     private func setUpMicrophone(_ device: AVCaptureDevice) throws {
@@ -456,27 +476,47 @@ final class RecordingSession: NSObject, SCStreamOutput, SCStreamDelegate, AVCapt
         return appended
     }
 
-    /// Copies a ScreenCaptureKit frame into a buffer that belongs to us (from the writer's pool).
+    /// Copies a ScreenCaptureKit frame into a buffer that belongs to us (from the writer's pool), because
+    /// ScreenCaptureKit re-uses its buffers. The copy runs on the GPU (VideoToolbox pixel transfer); the old
+    /// processor copy moved ~1.8 GB per second on a Retina screen and made the whole Mac lag.
     private func copyFrame(_ source: CVPixelBuffer) -> CVPixelBuffer? {
         guard let pool = adaptor?.pixelBufferPool else { return nil }
         var made: CVPixelBuffer?
         guard CVPixelBufferPoolCreatePixelBuffer(nil, pool, &made) == kCVReturnSuccess, let dest = made else { return nil }
+        if let transfer, VTPixelTransferSessionTransferImage(transfer, from: source, to: dest) == noErr {
+            CVBufferPropagateAttachments(source, dest)
+            return dest
+        }
+        return Self.cpuCopy(source, into: dest) ? dest : nil
+    }
+
+    /// Fallback: plane-by-plane copy on the processor (only if the GPU copy is unavailable).
+    private static func cpuCopy(_ source: CVPixelBuffer, into dest: CVPixelBuffer) -> Bool {
+        guard CVPixelBufferGetPixelFormatType(source) == CVPixelBufferGetPixelFormatType(dest) else { return false }
         CVPixelBufferLockBaseAddress(source, .readOnly)
         CVPixelBufferLockBaseAddress(dest, [])
         defer {
             CVPixelBufferUnlockBaseAddress(dest, [])
             CVPixelBufferUnlockBaseAddress(source, .readOnly)
         }
-        guard let src = CVPixelBufferGetBaseAddress(source), let dst = CVPixelBufferGetBaseAddress(dest) else { return nil }
-        let srcRow = CVPixelBufferGetBytesPerRow(source), dstRow = CVPixelBufferGetBytesPerRow(dest)
-        let rows = min(CVPixelBufferGetHeight(source), CVPixelBufferGetHeight(dest))
-        let bytes = min(CVPixelBufferGetWidth(source), CVPixelBufferGetWidth(dest)) * 4
-        if srcRow == dstRow && CVPixelBufferGetWidth(source) == CVPixelBufferGetWidth(dest) {
-            memcpy(dst, src, srcRow * rows)
-        } else {
-            for r in 0..<rows { memcpy(dst + r * dstRow, src + r * srcRow, bytes) }
+        let planes = max(CVPixelBufferGetPlaneCount(source), 1)
+        let planar = CVPixelBufferIsPlanar(source)
+        for plane in 0..<planes {
+            let src = planar ? CVPixelBufferGetBaseAddressOfPlane(source, plane) : CVPixelBufferGetBaseAddress(source)
+            let dst = planar ? CVPixelBufferGetBaseAddressOfPlane(dest, plane) : CVPixelBufferGetBaseAddress(dest)
+            guard let src, let dst else { return false }
+            let srcRow = planar ? CVPixelBufferGetBytesPerRowOfPlane(source, plane) : CVPixelBufferGetBytesPerRow(source)
+            let dstRow = planar ? CVPixelBufferGetBytesPerRowOfPlane(dest, plane) : CVPixelBufferGetBytesPerRow(dest)
+            let rows = planar ? min(CVPixelBufferGetHeightOfPlane(source, plane), CVPixelBufferGetHeightOfPlane(dest, plane))
+                              : min(CVPixelBufferGetHeight(source), CVPixelBufferGetHeight(dest))
+            let bytes = min(srcRow, dstRow)
+            if srcRow == dstRow {
+                memcpy(dst, src, srcRow * rows)
+            } else {
+                for r in 0..<rows { memcpy(dst + r * dstRow, src + r * srcRow, bytes) }
+            }
         }
-        return dest
+        return true
     }
 
     private func appendVideo(_ pixelBuffer: CVPixelBuffer, at out: CMTime, repeated: Bool) {
@@ -536,6 +576,16 @@ final class RecordingSession: NSObject, SCStreamOutput, SCStreamDelegate, AVCapt
         tickCount += 1
         guard tickCount % 10 == 0 else { return }
 
+        // Every 10 s: is there still room on the disk? Long recordings must never fill it up completely.
+        if tickCount % 100 == 0, !diskFullHandled, let free = Self.freeBytes(at: request.folder), free < 1_500_000_000 {
+            diskFullHandled = true
+            let message = "Your disk was almost full (\(free / 1_000_000) MB left), so Capro stopped and saved the recording."
+            warnings.append(message)
+            ErrorLog.shared.log(message, projectFolder: request.folder)
+            let callback = onDiskFull
+            DispatchQueue.main.async { callback?() }
+        }
+
         // Once a second: health checks for camera and microphone.
         if !paused {
             let sinceResume = Date().timeIntervalSince(lastResumeDate)
@@ -560,6 +610,11 @@ final class RecordingSession: NSObject, SCStreamOutput, SCStreamDelegate, AVCapt
         let snapshot = stats
         let callback = onStats
         DispatchQueue.main.async { callback?(snapshot) }
+    }
+
+    static func freeBytes(at url: URL) -> Int64? {
+        let values = try? url.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey])
+        return values?.volumeAvailableCapacityForImportantUsage
     }
 
     private func giveUpOnCamera(_ message: String) {

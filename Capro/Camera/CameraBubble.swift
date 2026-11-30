@@ -19,8 +19,9 @@ final class CameraBubbleController {
     var isVisible: Bool { panel?.isVisible ?? false }
 
     func show(session: AVCaptureSession, shape: CameraShape, size: CameraSize, mirrored: Bool, outline: Bool) {
-        if panel == nil { makePanel(session: session) }
+        if panel == nil { makePanel() }
         update(shape: shape, size: size, mirrored: mirrored, outline: outline)
+        CameraManager.shared.feedsBubble = true
         panel?.orderFrontRegardless()
         reportFrame()
     }
@@ -34,7 +35,9 @@ final class CameraBubbleController {
     }
 
     func hide() {
+        CameraManager.shared.feedsBubble = false
         panel?.orderOut(nil)
+        CameraManager.shared.bubbleLayer.flushAndRemoveImage()
     }
 
     func update(shape: CameraShape, size: CameraSize, mirrored: Bool, outline: Bool) {
@@ -65,7 +68,7 @@ final class CameraBubbleController {
         return Self.toCG(panel.frame)
     }
 
-    private func makePanel(session: AVCaptureSession) {
+    private func makePanel() {
         let start = NSScreen.main?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1200, height: 800)
         let rect = NSRect(x: start.minX + 40, y: start.minY + 40, width: 210, height: 210)
         let panel = NSPanel(contentRect: rect,
@@ -82,7 +85,7 @@ final class CameraBubbleController {
         panel.hidesOnDeactivate = false
         panel.isMovableByWindowBackground = true
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]   // not .stationary: caused black holes in the recording during desktop swipes
-        let view = CameraBubbleView(session: session)
+        let view = CameraBubbleView(displayLayer: CameraManager.shared.bubbleLayer)
         panel.contentView = view
         self.panel = panel
         self.bubbleView = view
@@ -107,7 +110,7 @@ final class CameraBubbleController {
 /// Shows the live camera cut to the chosen shape (circle, squircle, square, wide, tall) — exactly like the
 /// final video, so you can see how much room you have. Uses a real shape mask, so it always matches.
 final class CameraBubbleView: NSView {
-    private let previewLayer: AVCaptureVideoPreviewLayer
+    private let previewLayer: AVSampleBufferDisplayLayer
     private let root = CALayer()
     private let content = CALayer()          // holds the camera picture, cut by `shapeMask`
     private let shapeMask = CAShapeLayer()
@@ -117,8 +120,10 @@ final class CameraBubbleView: NSView {
     var mirrored: Bool = true { didSet { applyMirroring() } }
     var outline: Bool = false { didSet { applyShape() } }
 
-    init(session: AVCaptureSession) {
-        previewLayer = AVCaptureVideoPreviewLayer(session: session)
+    /// Shows frames the camera manager already receives. It never connects to the camera itself,
+    /// so moving / resizing / mirroring the bubble cannot disturb the running camera.
+    init(displayLayer: AVSampleBufferDisplayLayer) {
+        previewLayer = displayLayer
         super.init(frame: NSRect(x: 0, y: 0, width: 210, height: 210))
         // Layer-hosting view: we own the layers, so AppKit never resets the mask.
         root.backgroundColor = NSColor.clear.cgColor
@@ -162,7 +167,8 @@ final class CameraBubbleView: NSView {
         CATransaction.setDisableActions(true)
         root.frame = b
         content.frame = b
-        previewLayer.frame = b
+        previewLayer.bounds = CGRect(origin: .zero, size: b.size)   // bounds + position: safe with the mirror transform
+        previewLayer.position = CGPoint(x: b.midX, y: b.midY)
         let radius = min(b.width, b.height) * CGFloat(shape.cornerFraction)
         let path = CGPath(roundedRect: b, cornerWidth: radius, cornerHeight: radius, transform: nil)
         shapeMask.frame = b
@@ -176,9 +182,11 @@ final class CameraBubbleView: NSView {
         window?.invalidateShadow()
     }
 
+    /// Mirroring is a picture flip on our own layer (the camera itself is never re-configured).
     private func applyMirroring() {
-        guard let connection = previewLayer.connection, connection.isVideoMirroringSupported else { return }
-        connection.automaticallyAdjustsVideoMirroring = false
-        connection.isVideoMirrored = mirrored
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        previewLayer.setAffineTransform(mirrored ? CGAffineTransform(scaleX: -1, y: 1) : .identity)
+        CATransaction.commit()
     }
 }

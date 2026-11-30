@@ -597,6 +597,9 @@ final class AppState: ObservableObject {
         session.onUserStopped = { [weak self] in
             Task { @MainActor in await self?.stopRecording() }
         }
+        session.onDiskFull = { [weak self] in
+            Task { @MainActor in await self?.stopRecording() }
+        }
         session.onStats = { [weak self] stats in
             Task { @MainActor in
                 guard let self, !self.hideWindowWhileRecording else { return }   // nobody is looking: skip the redraw

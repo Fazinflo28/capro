@@ -83,7 +83,7 @@ final class CameraWriter {
             AVVideoWidthKey: width,
             AVVideoHeightKey: height,
             AVVideoCompressionPropertiesKey: [
-                AVVideoAverageBitRateKey: max(6_000_000, width * height * 6),
+                AVVideoAverageBitRateKey: max(3_000_000, width * height * 3),   // ~3 Mbps at 720p: sharp bubble, ~1.4 GB per hour
                 AVVideoMaxKeyFrameIntervalKey: 60,
                 AVVideoAllowFrameReorderingKey: false,
             ] as [String: Any],

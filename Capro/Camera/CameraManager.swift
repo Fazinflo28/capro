@@ -27,6 +27,20 @@ final class CameraManager: NSObject, AVCaptureVideoDataOutputSampleBufferDelegat
         return layer
     }()
 
+    /// Live camera picture for the floating bubble. Fed with the same frames as `previewLayer`.
+    /// (The bubble used to attach its own AVCaptureVideoPreviewLayer to the running camera from the main
+    /// thread and change its mirroring on every resize — that changed Apple's camera graph while it was
+    /// delivering frames and crashed inside CoreMediaIO. Now nothing touches the live camera but `sessionQueue`.)
+    let bubbleLayer: AVSampleBufferDisplayLayer = {
+        let layer = AVSampleBufferDisplayLayer()
+        layer.videoGravity = .resizeAspectFill
+        layer.backgroundColor = NSColor.black.cgColor
+        return layer
+    }()
+
+    /// Set by the bubble while it is on screen.
+    var feedsBubble = false
+
     /// All cameras: built-in, USB / webcam-mode cameras (e.g. DJI Osmo Action), and iPhone (Continuity Camera).
     static func availableCameras() -> [AVCaptureDevice] {
         let devices = AVCaptureDevice.DiscoverySession(deviceTypes: [.builtInWideAngleCamera, .external, .continuityCamera],
@@ -202,6 +216,7 @@ final class CameraManager: NSObject, AVCaptureVideoDataOutputSampleBufferDelegat
         let now = MouseEventLogger.hostNow()
         sinkLock.lock(); lastFrameHost = now; sinkLock.unlock()
         if feedsWindowPreview { ScreenPreview.show(sampleBuffer, on: previewLayer) }
+        if feedsBubble { ScreenPreview.show(sampleBuffer, on: bubbleLayer) }
         sinkLock.lock(); let sink = self.sink; sinkLock.unlock()
         guard let sink else { return }
         let hostPTS = SampleTiming.toHost(sampleBuffer.presentationTimeStamp, from: session.synchronizationClock)

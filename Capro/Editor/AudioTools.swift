@@ -33,7 +33,8 @@ enum AudioTools {
         let track = tracks[trackIndex]
         let duration = max(try await asset.load(.duration).seconds, 0.1)
 
-        try await Task.detached(priority: .userInitiated) {
+        // Background priority: this runs while you edit and must never make playback stutter.
+        try await Task.detached(priority: .utility) {
             // Pass 1 (enhance only): how loud is the voice? (90th percentile of 50 ms loudness blocks)
             var gain: Float = 1
             if mode.isEnhance {
@@ -125,6 +126,7 @@ enum AudioTools {
 
         var first = true
         var lastData = Date()
+        var lastReported = -1.0
         while true {
             if Task.isCancelled { reader.cancelReading(); throw CancellationError() }
             var sample: CMSampleBuffer?
@@ -158,7 +160,13 @@ enum AudioTools {
                 mono = stride(from: 0, to: interleaved.count - channels + 1, by: channels).map { interleaved[$0] }
             }
             try chunk(mono, rate)
-            progress(min(1, sample.presentationTimeStamp.seconds / duration))
+            // Report progress at most every 0.5%. Reporting every audio chunk sent ~47 updates per second of
+            // audio to the screen (hundreds of thousands for a long recording) and froze the editor.
+            let fraction = min(1, sample.presentationTimeStamp.seconds / duration)
+            if fraction - lastReported >= 0.005 || fraction >= 1 {
+                lastReported = fraction
+                progress(fraction)
+            }
         }
         if reader.status == .failed {
             throw RecorderError.setup("Audio: \(reader.error?.localizedDescription ?? "reading failed")")
