@@ -90,8 +90,11 @@ final class LibraryModel: ObservableObject {
         }
     }
 
+    /// A recording folder: has project.json — or at least raw.mov (e.g. the app quit before project.json was saved).
     nonisolated private static func isProject(_ url: URL) -> Bool {
-        FileManager.default.fileExists(atPath: url.appendingPathComponent(ProjectStore.projectName).path)
+        let fm = FileManager.default
+        return fm.fileExists(atPath: url.appendingPathComponent(ProjectStore.projectName).path)
+            || fm.fileExists(atPath: url.appendingPathComponent(ProjectStore.rawVideoName).path)
     }
 
     nonisolated private static func subfolders(of url: URL) -> [URL] {

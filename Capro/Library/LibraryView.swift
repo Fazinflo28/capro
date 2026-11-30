@@ -6,8 +6,9 @@ struct LibraryView: View {
     @StateObject private var model = LibraryModel()
     @Environment(\.openWindow) private var openWindow
 
-    @State private var renamingFolder: LibraryFolder?
-    @State private var newName = ""
+    // Folder rename happens right in the sidebar (double-click or right-click → Rename)
+    @State private var editingFolder: URL?
+    @State private var folderEditName = ""
     // Selection (click, ⌘-click, ⇧-click, ⌘A) and inline rename (like Finder)
     @State private var selection: Set<URL> = []
     @State private var lastClicked: URL?
@@ -16,7 +17,13 @@ struct LibraryView: View {
     @State private var confirmTrash = false
     @FocusState private var searchFocused: Bool
     /// Keyboard shortcuts are off while you type (search box or renaming), so Backspace / ⌘A edit the text.
-    private var typing: Bool { searchFocused || editingItem != nil }
+    private var typing: Bool { searchFocused || editingItem != nil || editingFolder != nil }
+
+    private func startFolderRename(_ folder: LibraryFolder) {
+        editingItem = nil
+        folderEditName = folder.name
+        editingFolder = folder.url
+    }
 
     private let columns = [GridItem(.adaptive(minimum: 230, maximum: 320), spacing: 16)]
 
@@ -34,11 +41,6 @@ struct LibraryView: View {
         .onAppear { model.reload() }
         .onReceive(NotificationCenter.default.publisher(for: .caproLibraryChanged)) { _ in model.reload() }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in model.reload() }
-        .alert("Rename Folder", isPresented: Binding(get: { renamingFolder != nil }, set: { if !$0 { renamingFolder = nil } })) {
-            TextField("Name", text: $newName)
-            Button("Rename") { if let f = renamingFolder { model.rename(folder: f, to: newName) }; renamingFolder = nil }
-            Button("Cancel", role: .cancel) { renamingFolder = nil }
-        }
         .confirmationDialog(trashTitle, isPresented: $confirmTrash) {
             Button("Move to Trash", role: .destructive) { trashSelection() }
             Button("Cancel", role: .cancel) {}
@@ -70,7 +72,13 @@ struct LibraryView: View {
             HStack {
                 Text("FOLDERS").font(.system(size: 10.5, weight: .semibold)).foregroundStyle(.secondary)
                 Spacer()
-                Button { model.createFolder() } label: { Image(systemName: "folder.badge.plus") }
+                Button {
+                    model.createFolder()
+                    if case .folder(let url) = model.place {        // name it right away
+                        folderEditName = url.lastPathComponent
+                        editingFolder = url
+                    }
+                } label: { Image(systemName: "folder.badge.plus") }
                     .buttonStyle(.borderless)
                     .help("New folder")
             }
@@ -82,10 +90,19 @@ struct LibraryView: View {
                     ForEach(model.folders) { folder in
                         FolderRow(folder: folder, count: model.count(in: .folder(folder.url)),
                                   selected: model.place == .folder(folder.url),
+                                  editing: editingFolder == folder.url,
+                                  editName: $folderEditName,
                                   select: { model.place = .folder(folder.url) },
+                                  startRename: { startFolderRename(folder) },
+                                  commitRename: {
+                                      let name = folderEditName
+                                      editingFolder = nil
+                                      model.rename(folder: folder, to: name)
+                                  },
+                                  cancelRename: { editingFolder = nil },
                                   drop: { urls in model.move(urls, to: .folder(folder.url)) })
                             .contextMenu {
-                                Button("Rename…") { newName = folder.name; renamingFolder = folder }
+                                Button("Rename…") { startFolderRename(folder) }
                                 Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([folder.url]) }
                                 Divider()
                                 Button("Delete Folder (keeps recordings)", role: .destructive) { model.delete(folder: folder) }
@@ -336,9 +353,15 @@ private struct FolderRow: View {
     let folder: LibraryFolder
     let count: Int
     let selected: Bool
+    var editing = false
+    @Binding var editName: String
     let select: () -> Void
+    var startRename: () -> Void = {}
+    var commitRename: () -> Void = {}
+    var cancelRename: () -> Void = {}
     let drop: ([URL]) -> Bool
     @State private var targeted = false
+    @FocusState private var focused: Bool
 
     var body: some View {
         Button(action: select) {
@@ -346,7 +369,18 @@ private struct FolderRow: View {
                 Image(systemName: targeted ? "folder.fill.badge.plus" : (selected ? "folder.fill" : "folder"))
                     .frame(width: 18)
                     .foregroundStyle(selected || targeted ? Theme.accent : .secondary)
-                Text(folder.name).font(.system(size: 13, weight: selected ? .semibold : .regular)).lineLimit(1)
+                if editing {
+                    TextField("Folder name", text: $editName)
+                        .textFieldStyle(.roundedBorder)
+                        .font(.system(size: 13))
+                        .focused($focused)
+                        .onSubmit(commitRename)
+                        .onExitCommand(perform: cancelRename)
+                        .onAppear { focused = true }
+                } else {
+                    Text(folder.name).font(.system(size: 13, weight: selected ? .semibold : .regular)).lineLimit(1)
+                        .help("Double-click to rename")
+                }
                 Spacer()
                 Text("\(count)").font(.system(size: 11)).foregroundStyle(.secondary)
             }
@@ -358,6 +392,7 @@ private struct FolderRow: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .simultaneousGesture(TapGesture(count: 2).onEnded { if !editing { startRename() } })
         .dropDestination(for: URL.self) { urls, _ in drop(urls) } isTargeted: { targeted = $0 }
         .animation(.easeOut(duration: 0.12), value: targeted)
     }
