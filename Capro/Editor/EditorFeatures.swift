@@ -1,60 +1,80 @@
 @preconcurrency import AVFoundation
 import Foundation
 
-// MARK: - Voice enhancer
+// MARK: - Voice enhancer + volume boost
 
 extension EditorModel {
     /// Index of the microphone track in raw.mov (nil if the recording has no mic).
     var micTrackIndex: Int? { audioKinds.firstIndex(of: "mic") }
 
-    /// Called when "Enhance voice" is switched on/off.
+    /// The processed mic file for the current settings (nil = the original microphone is used).
+    var processedMicURL: URL? {
+        AudioTools.processedName(enhance: settings.audioEnhance, boostDB: settings.audioBoostDB)
+            .map { folder.appendingPathComponent($0) }
+    }
+
+    /// Called when "Enhance voice" or the volume boost changes. Makes the processed file if needed.
     func audioEnhanceChanged() {
         if isLoading {
-            // Still opening: the audio tracks are not known yet. Make the file afterwards if it is missing.
             Task { @MainActor in
                 while self.isLoading { try? await Task.sleep(nanoseconds: 200_000_000) }
-                if self.settings.audioEnhance,
-                   !FileManager.default.fileExists(atPath: self.folder.appendingPathComponent(AudioTools.enhancedName).path) {
-                    self.startEnhancing()
-                }
+                self.audioEnhanceChanged()
             }
             return
         }
-        let url = folder.appendingPathComponent(AudioTools.enhancedName)
-        if settings.audioEnhance && !FileManager.default.fileExists(atPath: url.path) {
-            startEnhancing()
-        } else {
+        enhanceTask?.cancel()
+        enhanceTask = nil
+        guard let url = processedMicURL else {
+            enhanceProgress = nil
             scheduleRebuild()
+            return
         }
+        if FileManager.default.fileExists(atPath: url.path) { scheduleRebuild() } else { startEnhancing() }
     }
 
     func startEnhancing() {
-        guard enhanceTask == nil else { return }
+        guard let out = processedMicURL else { return }
         guard let index = micTrackIndex else {
             report("This recording has no microphone sound to enhance.")
             settings.audioEnhance = false
+            settings.audioBoostDB = 0
             return
         }
+        let mode: AudioTools.Mode = settings.audioEnhance
+            ? .enhance(boostDB: settings.audioBoostDB) : .gain(boostDB: settings.audioBoostDB)
         let raw = folder.appendingPathComponent(ProjectStore.rawVideoName)
-        let out = folder.appendingPathComponent(AudioTools.enhancedName)
-        let temp = folder.appendingPathComponent("mic-enhanced-working.caf")
+        let temp = folder.appendingPathComponent("mic-working-\(UUID().uuidString.prefix(6)).caf")
+        let folder = self.folder
         enhanceProgress = 0
-        ErrorLog.shared.note("Enhancing voice")
+        ErrorLog.shared.note("Processing voice: \(out.lastPathComponent)")
         enhanceTask = Task { @MainActor in
-            defer { self.enhanceTask = nil; self.enhanceProgress = nil }
+            // Wait a moment: dragging the volume slider should only process once, at the end.
+            try? await Task.sleep(nanoseconds: 600_000_000)
+            if Task.isCancelled { return }
             do {
-                try await AudioTools.process(rawURL: raw, trackIndex: index, mode: .enhance, outURL: temp) { p in
+                try await AudioTools.process(rawURL: raw, trackIndex: index, mode: mode, outURL: temp) { p in
                     Task { @MainActor in self.enhanceProgress = p }
                 }
+                if Task.isCancelled { try? FileManager.default.removeItem(at: temp); return }
                 try? FileManager.default.removeItem(at: out)
                 try FileManager.default.moveItem(at: temp, to: out)
-                ErrorLog.shared.note("Voice enhanced")
+                // Keep the folder tidy: remove processed files for other settings
+                let files = (try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? []
+                for f in files where f.hasPrefix(AudioTools.processedPrefix) && f != out.lastPathComponent {
+                    try? FileManager.default.removeItem(at: folder.appendingPathComponent(f))
+                }
+                try? FileManager.default.removeItem(at: folder.appendingPathComponent("mic-enhanced.caf"))
+                ErrorLog.shared.note("Voice processed")
+                self.enhanceProgress = nil
+                self.enhanceTask = nil
                 self.scheduleRebuild()
             } catch is CancellationError {
                 try? FileManager.default.removeItem(at: temp)
             } catch {
                 try? FileManager.default.removeItem(at: temp)
-                self.report("Could not enhance the voice: \(error.localizedDescription)")
+                self.enhanceProgress = nil
+                self.enhanceTask = nil
+                self.report("Could not process the voice: \(error.localizedDescription)")
                 self.settings.audioEnhance = false
             }
         }
@@ -62,7 +82,10 @@ extension EditorModel {
 
     func cancelEnhancing() {
         enhanceTask?.cancel()
+        enhanceTask = nil
+        enhanceProgress = nil
         settings.audioEnhance = false
+        settings.audioBoostDB = 0
     }
 }
 

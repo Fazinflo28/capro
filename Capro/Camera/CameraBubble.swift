@@ -104,28 +104,36 @@ final class CameraBubbleController {
     }
 }
 
-/// Shows the live camera, cut to the chosen shape, with an optional thin white outline.
+/// Shows the live camera cut to the chosen shape (circle, squircle, square, wide, tall) — exactly like the
+/// final video, so you can see how much room you have. Uses a real shape mask, so it always matches.
 final class CameraBubbleView: NSView {
     private let previewLayer: AVCaptureVideoPreviewLayer
+    private let root = CALayer()
+    private let content = CALayer()          // holds the camera picture, cut by `shapeMask`
+    private let shapeMask = CAShapeLayer()
+    private let ring = CAShapeLayer()        // optional white outline
 
-    var shape: CameraShape = .circle { didSet { needsLayout = true } }
+    var shape: CameraShape = .circle { didSet { applyShape() } }
     var mirrored: Bool = true { didSet { applyMirroring() } }
-    var outline: Bool = false {
-        didSet { layer?.borderWidth = outline ? 3 : 0 }
-    }
+    var outline: Bool = false { didSet { applyShape() } }
 
     init(session: AVCaptureSession) {
         previewLayer = AVCaptureVideoPreviewLayer(session: session)
-        super.init(frame: .zero)
-        wantsLayer = true
-        let root = CALayer()
-        root.masksToBounds = true
-        root.backgroundColor = NSColor.black.cgColor
-        root.borderColor = NSColor.white.withAlphaComponent(0.9).cgColor
-        root.borderWidth = 0
-        layer = root
+        super.init(frame: NSRect(x: 0, y: 0, width: 210, height: 210))
+        // Layer-hosting view: we own the layers, so AppKit never resets the mask.
+        root.backgroundColor = NSColor.clear.cgColor
+        content.backgroundColor = NSColor.black.cgColor
+        content.mask = shapeMask
         previewLayer.videoGravity = .resizeAspectFill
-        root.addSublayer(previewLayer)
+        content.addSublayer(previewLayer)
+        root.addSublayer(content)
+        ring.fillColor = NSColor.clear.cgColor
+        ring.strokeColor = NSColor.white.withAlphaComponent(0.9).cgColor
+        ring.lineWidth = 3
+        root.addSublayer(ring)
+        layer = root
+        wantsLayer = true
+        applyShape()
         applyMirroring()
     }
 
@@ -137,12 +145,32 @@ final class CameraBubbleView: NSView {
         window?.performDrag(with: event)
     }
 
+    override func setFrameSize(_ newSize: NSSize) {
+        super.setFrameSize(newSize)
+        applyShape()
+    }
+
     override func layout() {
         super.layout()
+        applyShape()
+    }
+
+    private func applyShape() {
+        let b = bounds
+        guard b.width > 1, b.height > 1 else { return }
         CATransaction.begin()
         CATransaction.setDisableActions(true)
-        previewLayer.frame = bounds
-        layer?.cornerRadius = min(bounds.width, bounds.height) * shape.cornerFraction
+        root.frame = b
+        content.frame = b
+        previewLayer.frame = b
+        let radius = min(b.width, b.height) * CGFloat(shape.cornerFraction)
+        let path = CGPath(roundedRect: b, cornerWidth: radius, cornerHeight: radius, transform: nil)
+        shapeMask.frame = b
+        shapeMask.path = path
+        ring.frame = b
+        ring.path = CGPath(roundedRect: b.insetBy(dx: 1.5, dy: 1.5), cornerWidth: max(0, radius - 1.5),
+                           cornerHeight: max(0, radius - 1.5), transform: nil)
+        ring.isHidden = !outline
         CATransaction.commit()
         applyMirroring()
         window?.invalidateShadow()

@@ -130,8 +130,7 @@ enum FrameRenderer {
 
         // 3. Screen content (+ click ripples + cursor), in raw.mov pixel space.
         // Color grade first, so the drawn cursor keeps its true colors.
-        var content = graded(screenImage, brightness: s.screenBrightness, contrast: s.screenContrast,
-                             saturation: s.screenSaturation, temperature: s.screenTemperature)
+        var content = ColorCube.apply(s.screenGrade, to: screenImage)
         let ppp = snap.pixelsPerPoint
         // Click effect: a thin, clean ring (no glow). Off by default.
         if hasMotion && s.clickEffect == .ripple {
@@ -234,8 +233,7 @@ enum FrameRenderer {
 
     private static func cameraImage(_ source: CIImage, settings s: RenderSettings, outputSize O: CGSize,
                                     sizeFactor: CGFloat, alpha: CGFloat) -> CIImage {
-        var cam = graded(source, brightness: s.cameraBrightness, contrast: s.cameraContrast,
-                         saturation: s.cameraSaturation, temperature: s.cameraTemperature)
+        var cam = ColorCube.apply(s.cameraGrade, to: source)
         cam = cam.transformed(by: CGAffineTransform(translationX: -cam.extent.minX, y: -cam.extent.minY))
         let cw = cam.extent.width, ch = cam.extent.height
         if s.cameraMirror {
@@ -288,29 +286,6 @@ enum FrameRenderer {
             bubble = ring.composited(over: bubble)
         }
         return bubble
-    }
-
-    /// Color grading: brightness / contrast / saturation + warm–cool temperature. Neutral values = untouched.
-    static func graded(_ image: CIImage, brightness: Double, contrast: Double,
-                       saturation: Double, temperature: Double) -> CIImage {
-        var out = image
-        if abs(brightness) > 0.001 || abs(contrast - 1) > 0.001 || abs(saturation - 1) > 0.001 {
-            let f = CIFilter.colorControls()
-            f.inputImage = out
-            f.brightness = Float(brightness * 0.25)      // slider -1…1 → gentle ±0.25
-            f.contrast = Float(contrast)
-            f.saturation = Float(saturation)
-            out = f.outputImage ?? out
-        }
-        if abs(temperature) > 0.001 {
-            let t = CGFloat(temperature) * 0.12          // warm = more red/less blue, cool = the opposite
-            out = out.applyingFilter("CIColorMatrix", parameters: [
-                "inputRVector": CIVector(x: 1 + t, y: 0, z: 0, w: 0),
-                "inputGVector": CIVector(x: 0, y: 1 + t * 0.15, z: 0, w: 0),
-                "inputBVector": CIVector(x: 0, y: 0, z: 1 - t, w: 0),
-            ])
-        }
-        return out.cropped(to: image.extent)
     }
 
     /// A filled rounded rectangle image.

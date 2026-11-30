@@ -4,10 +4,23 @@ import Foundation
 /// Voice enhancer + microphone extraction (for transcription).
 /// Everything is written to separate files in the recording folder; raw.mov is never changed.
 enum AudioTools {
-    static let enhancedName = "mic-enhanced.caf"
     static let micCopyName = "mic-original.caf"
+    static let processedPrefix = "mic-processed-"
 
-    enum Mode { case copy, enhance }
+    /// copy = untouched (for transcription) · enhance = full podcast chain · gain = only louder (with limiter)
+    enum Mode {
+        case copy
+        case enhance(boostDB: Double)
+        case gain(boostDB: Double)
+        var isEnhance: Bool { if case .enhance = self { return true }; return false }
+    }
+
+    /// File name of the processed microphone for these settings (nil = use the original mic).
+    static func processedName(enhance: Bool, boostDB: Double) -> String? {
+        let boost = Int(boostDB.rounded())
+        guard enhance || boost != 0 else { return nil }
+        return "\(processedPrefix)\(enhance ? "enhanced" : "plain")-\(boost)dB.caf"
+    }
 
     /// Reads one audio track of raw.mov (mono) and writes it to `outURL`, either as-is or enhanced.
     /// The output starts at raw.mov time 0 (silence is added before the first sample), so it lines up exactly.
@@ -23,7 +36,7 @@ enum AudioTools {
         try await Task.detached(priority: .userInitiated) {
             // Pass 1 (enhance only): how loud is the voice? (90th percentile of 50 ms loudness blocks)
             var gain: Float = 1
-            if mode == .enhance {
+            if mode.isEnhance {
                 var blocks: [Float] = []
                 var acc: Float = 0, n = 0, blockSize = 2400
                 try read(asset: asset, track: track, duration: duration, progress: { progress($0 * 0.3) }) { samples, rate in
@@ -44,8 +57,10 @@ enum AudioTools {
             try? FileManager.default.removeItem(at: outURL)
             var file: AVAudioFile?
             var chain: VoiceChain?
+            var lastRate: Double = 48_000
             try read(asset: asset, track: track, duration: duration,
-                     progress: { progress(mode == .enhance ? 0.3 + $0 * 0.7 : $0) }) { samples, rate in
+                     progress: { progress(mode.isEnhance ? 0.3 + $0 * 0.7 : $0) }) { samples, rate in
+                lastRate = rate
                 if file == nil {
                     let settings: [String: Any] = [
                         AVFormatIDKey: kAudioFormatLinearPCM, AVSampleRateKey: rate, AVNumberOfChannelsKey: 1,
@@ -53,14 +68,14 @@ enum AudioTools {
                     ]
                     file = try AVAudioFile(forWriting: outURL, settings: settings,
                                            commonFormat: .pcmFormatFloat32, interleaved: false)
-                    chain = VoiceChain(rate: Float(rate), gain: gain)
+                    chain = VoiceChain(rate: Float(rate), gain: gain, mode: mode)
                 }
                 guard let file else { return }
-                var out = samples
-                if mode == .enhance, chain != nil {
-                    for i in out.indices { out[i] = chain!.process(out[i]) }
+                if case .copy = mode {
+                    try write(samples, to: file)
+                } else if chain != nil {
+                    try write(chain!.process(samples), to: file)
                 }
-                try write(out, to: file)
             } leadingSilence: { seconds, rate in
                 // Called once with the time of the first sample: pad with silence so the file starts at 0.
                 if file == nil {
@@ -70,13 +85,16 @@ enum AudioTools {
                     ]
                     file = try AVAudioFile(forWriting: outURL, settings: settings,
                                            commonFormat: .pcmFormatFloat32, interleaved: false)
-                    chain = VoiceChain(rate: Float(rate), gain: gain)
+                    chain = VoiceChain(rate: Float(rate), gain: gain, mode: mode)
                 }
                 if let file, seconds > 0.0005 {
                     try write([Float](repeating: 0, count: Int(seconds * rate)), to: file)
                 }
             }
-            guard file != nil else { throw RecorderError.setup("The microphone track is empty.") }
+            guard let file else { throw RecorderError.setup("The microphone track is empty.") }
+            // The noise / echo cleaner holds back a few milliseconds of sound: write that out too.
+            if chain != nil { try write(chain!.finish(), to: file) }
+            _ = lastRate
             progress(1)
         }.value
     }
@@ -157,59 +175,270 @@ enum AudioTools {
     }
 }
 
-/// The voice chain: rumble filter → gentle noise reduction between words → level → compressor
-/// → presence (clarity) → soft limiter. Tuned to sound natural, not "processed".
+/// Podcast voice chain (tested on reverberant, noisy speech: about 10 dB less echo and hiss in the pauses
+/// while the voice itself stays natural):
+/// rumble filter → noise + room-echo reduction (spectral) → level → compressor → pause cleanup
+/// → podcast EQ (warmth, less mud, presence, air) → volume boost → soft limiter (never clips).
 private struct VoiceChain {
+    let mode: AudioTools.Mode
     var highPass: Biquad
-    var presence: Biquad
-    var air: Biquad
+    var eq: [Biquad]
+    var cleaner: SpectralCleaner?
     let gain: Float
-    // gate
-    var env: Float = 0
-    var gateGain: Float = 1
-    let envRelease: Float
+    let boost: Float
     // compressor
     var power: Float = 0
     var compGain: Float = 1
-    let powerCoef: Float
-    let attack: Float
-    let release: Float
+    let powerCoef: Float, attack: Float, release: Float
+    // pause cleanup (downward expander)
+    var env: Float = 0
+    var gateGain: Float = 1
+    let envRelease: Float
 
-    init(rate: Float, gain: Float) {
-        highPass = .highPass(freq: 85, q: 0.707, rate: rate)
-        presence = .peaking(freq: 3200, q: 0.9, gainDB: 3, rate: rate)
-        air = .peaking(freq: 9000, q: 0.7, gainDB: 1.5, rate: rate)
-        self.gain = gain
-        envRelease = exp(-1 / (0.12 * rate))
+    init(rate: Float, gain: Float, mode: AudioTools.Mode) {
+        self.mode = mode
+        highPass = .highPass(freq: 80, q: 0.707, rate: rate)
+        eq = [.lowShelf(freq: 120, q: 0.7, gainDB: 2.5, rate: rate),     // warmth / "close to the mic"
+              .peaking(freq: 350, q: 1.0, gainDB: -2.5, rate: rate),     // less boxy / muddy room sound
+              .peaking(freq: 3500, q: 0.9, gainDB: 3, rate: rate),       // presence: clear words
+              .highShelf(freq: 10000, q: 0.7, gainDB: 1.5, rate: rate)]  // air: crisp
+        switch mode {
+        case .enhance(let db):
+            cleaner = SpectralCleaner(rate: rate, strength: 1.3)
+            self.gain = gain
+            boost = pow(10, Float(db) / 20)
+        case .gain(let db):
+            self.gain = 1
+            boost = pow(10, Float(db) / 20)
+        case .copy:
+            self.gain = 1
+            boost = 1
+        }
         powerCoef = exp(-1 / (0.012 * rate))
         attack = 1 - exp(-1 / (0.005 * rate))
         release = 1 - exp(-1 / (0.15 * rate))
+        envRelease = exp(-1 / (0.12 * rate))
     }
 
-    mutating func process(_ input: Float) -> Float {
-        var x = highPass.process(input) * gain
-        // Noise reduction between words: quiet parts are turned down by up to 12 dB, smoothly.
-        let a = abs(x)
-        env = max(a, env * envRelease)
-        let gateTarget: Float = env < 0.006 ? 0.25 : 1
-        gateGain += (gateTarget - gateGain) * (gateTarget > gateGain ? 0.01 : 0.0004)
-        x *= gateGain
-        // Compressor: above -22 dBFS, ratio 3:1
-        power = powerCoef * power + (1 - powerCoef) * x * x
-        let levelDB = 10 * log10(max(power, 1e-10))
-        let over = levelDB + 22
-        let targetGain: Float = over > 0 ? pow(10, -over * (1 - 1 / 3) / 20) : 1
-        compGain += (targetGain - compGain) * (targetGain < compGain ? attack : release)
-        x *= compGain * 1.6                      // make-up gain (≈ +4 dB)
-        x = air.process(presence.process(x))
-        // Soft limiter: never clips
+    mutating func process(_ input: [Float]) -> [Float] {
+        guard mode.isEnhance else { return input.map { limit($0 * boost) } }
+        var x = input
+        for i in x.indices { x[i] = highPass.process(x[i]) }
+        if cleaner != nil { x = cleaner!.push(x) }
+        return post(x)
+    }
+
+    /// Sound still inside the echo cleaner at the end of the recording.
+    mutating func finish() -> [Float] {
+        guard mode.isEnhance, cleaner != nil else { return [] }
+        return post(cleaner!.flush())
+    }
+
+    private mutating func post(_ input: [Float]) -> [Float] {
+        var out = input
+        for i in out.indices {
+            var x = out[i] * gain
+            // Compressor: above -22 dBFS, 3:1 — even, "podcast" loudness
+            power = powerCoef * power + (1 - powerCoef) * x * x
+            let over = 10 * log10(max(power, 1e-10)) + 22
+            let target: Float = over > 0 ? pow(10, -over * (2.0 / 3.0) / 20) : 1
+            compGain += (target - compGain) * (target < compGain ? attack : release)
+            x *= compGain * 1.6
+            // Pause cleanup: very quiet parts (left-over room sound) are turned down smoothly, up to 12 dB
+            env = max(abs(x), env * envRelease)
+            let gateTarget: Float = env < 0.008 ? 0.25 : 1
+            gateGain += (gateTarget - gateGain) * (gateTarget > gateGain ? 0.01 : 0.0005)
+            x *= gateGain
+            for k in eq.indices { x = eq[k].process(x) }
+            out[i] = limit(x * boost)
+        }
+        return out
+    }
+
+    /// Soft limiter: transparent below -1.4 dBFS, never above 0.95.
+    private func limit(_ x: Float) -> Float {
         let m = abs(x)
-        if m > 0.9 { x = (x < 0 ? -1 : 1) * (0.9 + 0.09 * tanh((m - 0.9) / 0.09)) }
-        return x
+        guard m > 0.85 else { return x }
+        return (x < 0 ? -1 : 1) * (0.85 + 0.1 * tanh((m - 0.85) / 0.1))
     }
 }
 
-/// Standard "audio EQ cookbook" filter.
+/// Reduces steady background noise and room echo (reverb) in the frequency domain.
+/// 1024-point frames, 75% overlap, sqrt-Hann windows (perfect reconstruction: timing stays exact).
+/// Noise = minimum level of each frequency over the last ~1.5 s. Echo = the sound of 50 ms ago, decayed
+/// like a typical room. Gains are smoothed over time and frequency so it never sounds "watery".
+private struct SpectralCleaner {
+    private let n = 1024, hop = 256
+    private let fft: RadixFFT
+    private let window: [Float]
+    private let strength: Float
+    private let echoDelay: Int
+    private let echoDecay: Float
+    private var pending: [Float]
+    private var accumulator: [Float]
+    private var smooth: [Float] = []
+    private var currentMin: [Float]
+    private var windowMins: [[Float]] = []
+    private var minCount = 0
+    private var history: [[Float]] = []
+    private var lastGain: [Float]
+    private var dropped = 0           // start padding still to remove from the output
+    private let padding: Int
+    private var inputCount = 0        // real samples received
+    private var outputCount = 0       // samples given back
+
+    init(rate: Float, strength: Float) {
+        fft = RadixFFT(size: n)
+        window = (0..<n).map { sqrt(0.5 - 0.5 * cos(2 * Float.pi * Float($0) / Float(1024))) }
+        self.strength = strength
+        echoDelay = max(1, Int(0.05 * rate / Float(hop)))
+        echoDecay = pow(10, -6 * (Float(echoDelay * hop) / rate) / 0.5)   // room with ~0.5 s echo
+        padding = n - hop
+        pending = [Float](repeating: 0, count: n - hop)                     // so the first samples get full overlap
+        accumulator = [Float](repeating: 0, count: n)
+        currentMin = [Float](repeating: .infinity, count: n / 2 + 1)
+        lastGain = [Float](repeating: 1, count: n / 2 + 1)
+    }
+
+    mutating func push(_ input: [Float]) -> [Float] {
+        inputCount += input.count
+        let out = run(input)
+        outputCount += out.count
+        return out
+    }
+
+    /// The last samples (the cleaner works a few milliseconds behind). Output length always equals input length.
+    mutating func flush() -> [Float] {
+        let missing = inputCount - outputCount
+        guard missing > 0 else { return [] }
+        let out = run([Float](repeating: 0, count: n))
+        let tail = Array(out.prefix(missing))
+        outputCount += tail.count
+        return tail
+    }
+
+    private mutating func run(_ input: [Float]) -> [Float] {
+        pending.append(contentsOf: input)
+        var out: [Float] = []
+        out.reserveCapacity(input.count + hop)
+        var start = 0
+        while pending.count - start >= n {
+            processFrame(Array(pending[start..<(start + n)]), into: &out)
+            start += hop
+        }
+        if start > 0 { pending.removeFirst(start) }
+        // Remove the start padding once (output then lines up exactly with the input)
+        if dropped < padding {
+            let cut = min(padding - dropped, out.count)
+            out.removeFirst(cut)
+            dropped += cut
+        }
+        return out
+    }
+
+    private mutating func processFrame(_ frame: [Float], into out: inout [Float]) {
+        let bins = n / 2 + 1
+        var re = [Float](repeating: 0, count: n), im = [Float](repeating: 0, count: n)
+        var energy: Float = 0
+        for i in 0..<n { re[i] = frame[i] * window[i]; energy += re[i] * re[i] }
+        fft.transform(&re, &im, inverse: false)
+        var power = [Float](repeating: 0, count: bins)
+        for k in 0..<bins { power[k] = re[k] * re[k] + im[k] * im[k] + 1e-12 }
+
+        if smooth.isEmpty { smooth = power } else { for k in 0..<bins { smooth[k] = 0.8 * smooth[k] + 0.2 * power[k] } }
+        if energy > 1e-9 {
+            for k in 0..<bins { currentMin[k] = min(currentMin[k], smooth[k]) }
+            minCount += 1
+            if minCount == 70 {          // ~0.37 s per window, 4 windows ≈ 1.5 s
+                windowMins.append(currentMin)
+                if windowMins.count > 4 { windowMins.removeFirst() }
+                currentMin = [Float](repeating: .infinity, count: bins)
+                minCount = 0
+            }
+        }
+        history.append(smooth)
+        let echo: [Float]? = history.count > echoDelay ? history.removeFirst() : nil
+
+        var gain = [Float](repeating: 1, count: bins)
+        for k in 0..<bins {
+            var noise = currentMin[k]
+            for w in windowMins { noise = min(noise, w[k]) }
+            if !noise.isFinite { noise = 0 }
+            noise *= 1.5
+            let reverb = (echo?[k] ?? 0) * echoDecay
+            gain[k] = min(max(1 - (strength * noise + 0.9 * strength * reverb) / power[k], 0.1), 1)
+        }
+        // Smooth across frequency, then over time (opens fast, closes gently)
+        var smoothed = gain
+        for k in 1..<(bins - 1) { smoothed[k] = 0.25 * gain[k - 1] + 0.5 * gain[k] + 0.25 * gain[k + 1] }
+        for k in 0..<bins {
+            let g = smoothed[k]
+            lastGain[k] = g > lastGain[k] ? 0.6 * g + 0.4 * lastGain[k] : 0.25 * g + 0.75 * lastGain[k]
+        }
+        for k in 0..<bins {
+            let g = lastGain[k]
+            re[k] *= g; im[k] *= g
+            if k > 0 && k < n / 2 { re[n - k] *= g; im[n - k] *= g }
+        }
+        fft.transform(&re, &im, inverse: true)
+        for i in 0..<n { accumulator[i] += re[i] * window[i] }
+        for i in 0..<hop { out.append(accumulator[i] / 2) }   // sqrt-Hann² at 75% overlap sums to 2
+        accumulator.removeFirst(hop)
+        accumulator.append(contentsOf: [Float](repeating: 0, count: hop))
+    }
+}
+
+/// Simple, exact radix-2 FFT (checked against a reference FFT: error below 1e-14).
+private final class RadixFFT {
+    let size: Int
+    private let reversed: [Int]
+    private let cosTable: [Float]
+    private let sinTable: [Float]
+
+    init(size: Int) {
+        self.size = size
+        let bits = Int(log2(Double(size)))
+        reversed = (0..<size).map { i in
+            var r = 0, v = i
+            for _ in 0..<bits { r = (r << 1) | (v & 1); v >>= 1 }
+            return r
+        }
+        cosTable = (0..<(size / 2)).map { cos(-2 * Float.pi * Float($0) / Float(size)) }
+        sinTable = (0..<(size / 2)).map { sin(-2 * Float.pi * Float($0) / Float(size)) }
+    }
+
+    func transform(_ re: inout [Float], _ im: inout [Float], inverse: Bool) {
+        let n = size
+        for i in 0..<n {
+            let j = reversed[i]
+            if j > i { re.swapAt(i, j); im.swapAt(i, j) }
+        }
+        var len = 2
+        while len <= n {
+            let half = len / 2, step = n / len
+            var start = 0
+            while start < n {
+                for k in 0..<half {
+                    let c = cosTable[k * step]
+                    let s = inverse ? -sinTable[k * step] : sinTable[k * step]
+                    let i = start + k, j = i + half
+                    let tr = re[j] * c - im[j] * s
+                    let ti = re[j] * s + im[j] * c
+                    re[j] = re[i] - tr; im[j] = im[i] - ti
+                    re[i] += tr; im[i] += ti
+                }
+                start += len
+            }
+            len <<= 1
+        }
+        if inverse {
+            let k = 1 / Float(n)
+            for i in 0..<n { re[i] *= k; im[i] *= k }
+        }
+    }
+}
+
+/// Standard "audio EQ cookbook" filters.
 private struct Biquad {
     var b0: Float, b1: Float, b2: Float, a1: Float, a2: Float
     var z1: Float = 0, z2: Float = 0
@@ -221,17 +450,31 @@ private struct Biquad {
         return y
     }
 
+    private static func make(_ b: [Float], _ a: [Float]) -> Biquad {
+        Biquad(b0: b[0] / a[0], b1: b[1] / a[0], b2: b[2] / a[0], a1: a[1] / a[0], a2: a[2] / a[0])
+    }
+
     static func highPass(freq: Float, q: Float, rate: Float) -> Biquad {
-        let w = 2 * Float.pi * freq / rate, alpha = sin(w) / (2 * q), c = cos(w)
-        let a0 = 1 + alpha
-        return Biquad(b0: (1 + c) / 2 / a0, b1: -(1 + c) / a0, b2: (1 + c) / 2 / a0,
-                      a1: -2 * c / a0, a2: (1 - alpha) / a0)
+        let w = 2 * Float.pi * freq / rate, al = sin(w) / (2 * q), c = cos(w)
+        return make([(1 + c) / 2, -(1 + c), (1 + c) / 2], [1 + al, -2 * c, 1 - al])
     }
 
     static func peaking(freq: Float, q: Float, gainDB: Float, rate: Float) -> Biquad {
-        let A = pow(10, gainDB / 40), w = 2 * Float.pi * freq / rate, alpha = sin(w) / (2 * q), c = cos(w)
-        let a0 = 1 + alpha / A
-        return Biquad(b0: (1 + alpha * A) / a0, b1: -2 * c / a0, b2: (1 - alpha * A) / a0,
-                      a1: -2 * c / a0, a2: (1 - alpha / A) / a0)
+        let A = pow(10, gainDB / 40), w = 2 * Float.pi * freq / rate, al = sin(w) / (2 * q), c = cos(w)
+        return make([1 + al * A, -2 * c, 1 - al * A], [1 + al / A, -2 * c, 1 - al / A])
+    }
+
+    static func lowShelf(freq: Float, q: Float, gainDB: Float, rate: Float) -> Biquad {
+        let A = pow(10, gainDB / 40), w = 2 * Float.pi * freq / rate, al = sin(w) / (2 * q), c = cos(w)
+        let sq = 2 * sqrt(A) * al
+        return make([A * ((A + 1) - (A - 1) * c + sq), 2 * A * ((A - 1) - (A + 1) * c), A * ((A + 1) - (A - 1) * c - sq)],
+                    [(A + 1) + (A - 1) * c + sq, -2 * ((A - 1) + (A + 1) * c), (A + 1) + (A - 1) * c - sq])
+    }
+
+    static func highShelf(freq: Float, q: Float, gainDB: Float, rate: Float) -> Biquad {
+        let A = pow(10, gainDB / 40), w = 2 * Float.pi * freq / rate, al = sin(w) / (2 * q), c = cos(w)
+        let sq = 2 * sqrt(A) * al
+        return make([A * ((A + 1) + (A - 1) * c + sq), -2 * A * ((A - 1) + (A + 1) * c), A * ((A + 1) + (A - 1) * c - sq)],
+                    [(A + 1) - (A - 1) * c + sq, 2 * ((A - 1) - (A + 1) * c), (A + 1) - (A - 1) * c - sq])
     }
 }

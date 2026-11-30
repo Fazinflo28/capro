@@ -346,15 +346,10 @@ struct RenderSettings: Codable, Equatable {
     // Audio
     var micVolume: Double = 1
     var audioEnhance = false                  // "Enhance voice": cleaner, louder, even microphone
-    // Color grading (0 = unchanged for brightness/temperature/tint, 1 = unchanged for contrast/saturation)
-    var screenBrightness: Double = 0
-    var screenContrast: Double = 1
-    var screenSaturation: Double = 1
-    var screenTemperature: Double = 0         // -1 cool … +1 warm
-    var cameraBrightness: Double = 0
-    var cameraContrast: Double = 1
-    var cameraSaturation: Double = 1
-    var cameraTemperature: Double = 0
+    // Color grading (look + adjustments), separately for the screen and the camera
+    var screenGrade = ColorGrade()
+    var cameraGrade = ColorGrade()
+    var audioBoostDB: Double = 0              // extra voice volume, 0…+12 dB (made into the processed mic file)
     var systemVolume: Double = 0.8
     var micMuted = false
     var systemMuted = false
@@ -426,14 +421,9 @@ extension RenderSettings {
         zoomHold = c.value(.zoomHold, d.zoomHold)
         micVolume = c.value(.micVolume, d.micVolume)
         audioEnhance = c.value(.audioEnhance, d.audioEnhance)
-        screenBrightness = c.value(.screenBrightness, d.screenBrightness)
-        screenContrast = c.value(.screenContrast, d.screenContrast)
-        screenSaturation = c.value(.screenSaturation, d.screenSaturation)
-        screenTemperature = c.value(.screenTemperature, d.screenTemperature)
-        cameraBrightness = c.value(.cameraBrightness, d.cameraBrightness)
-        cameraContrast = c.value(.cameraContrast, d.cameraContrast)
-        cameraSaturation = c.value(.cameraSaturation, d.cameraSaturation)
-        cameraTemperature = c.value(.cameraTemperature, d.cameraTemperature)
+        screenGrade = c.value(.screenGrade, d.screenGrade)
+        cameraGrade = c.value(.cameraGrade, d.cameraGrade)
+        audioBoostDB = c.value(.audioBoostDB, d.audioBoostDB)
         systemVolume = c.value(.systemVolume, d.systemVolume)
         micMuted = c.value(.micMuted, d.micMuted)
         systemMuted = c.value(.systemMuted, d.systemMuted)

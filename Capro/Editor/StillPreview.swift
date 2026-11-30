@@ -21,7 +21,7 @@ final class StillPreview: ObservableObject {
     private var rendering = false
     private var pending: (snapshot: RenderSnapshot, time: Double, size: CGSize)?
     private let queue = DispatchQueue(label: "Capro.still", qos: .userInteractive)
-    private static let context = CIContext(options: [.cacheIntermediates: false])
+    nonisolated(unsafe) private static let context = CIContext(options: [.cacheIntermediates: false])   // CIContext is thread-safe
 
     /// Forget the cached frame (after seeking, trimming, or when playback starts).
     func invalidate() {

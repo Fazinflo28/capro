@@ -20,8 +20,10 @@ enum Transcriber {
     static let fileName = "transcript.json"
 
     static func load(folder: URL) -> TranscriptFile? {
-        guard let data = try? Data(contentsOf: folder.appendingPathComponent(fileName)) else { return nil }
-        return try? JSONDecoder().decode(TranscriptFile.self, from: data)
+        guard let data = try? Data(contentsOf: folder.appendingPathComponent(fileName)),
+              var file = try? JSONDecoder().decode(TranscriptFile.self, from: data) else { return nil }
+        file.words = file.words.filter { !$0.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+        return file.words.isEmpty ? nil : file
     }
 
     static func save(_ transcript: TranscriptFile, folder: URL) {
@@ -76,6 +78,8 @@ enum Transcriber {
                 progress(min(1, start / total))
             }
         }
+        words = words.filter { !$0.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+        words.sort { $0.start < $1.start }
         for i in words.indices { words[i].id = i }
         return TranscriptFile(language: recognizer.locale.identifier, words: words)
     }

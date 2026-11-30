@@ -125,11 +125,17 @@ final class CameraManager: NSObject, AVCaptureVideoDataOutputSampleBufferDelegat
     private var lastFrameHost: Double = 0   // guarded by sinkLock
 
     /// Waits until the camera delivers a fresh picture (true) or the time runs out (false).
+    /// Read under the lock in a normal (non-async) function — Swift does not allow NSLock inside async code.
+    private func lastFrameTime() -> Double {
+        sinkLock.lock(); defer { sinkLock.unlock() }
+        return lastFrameHost
+    }
+
     func waitForFrame(seconds: Double) async -> Bool {
         let asked = MouseEventLogger.hostNow()
         let deadline = Date().addingTimeInterval(seconds)
         while Date() < deadline {
-            sinkLock.lock(); let last = lastFrameHost; sinkLock.unlock()
+            let last = lastFrameTime()
             if last >= asked - 0.5 { return true }
             try? await Task.sleep(nanoseconds: 100_000_000)
         }

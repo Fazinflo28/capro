@@ -342,6 +342,9 @@ final class EditorModel: ObservableObject {
             isLoading = false
             saveNow()
             transcript = Transcriber.load(folder: folder)
+            if transcript?.words.isEmpty ?? true { transcript = nil }
+            // Automatic transcript: made in the background the first time a recording is opened.
+            if transcript == nil && !audioKinds.isEmpty { makeTranscript() }
 
             let rawURL = folder.appendingPathComponent(ProjectStore.rawVideoName)
             Task {
@@ -383,8 +386,9 @@ final class EditorModel: ObservableObject {
         var audioPairs: [(source: AVAssetTrack, target: AVMutableCompositionTrack)] = []
         // "Enhance voice": use the processed microphone file instead of the raw mic track (same timing).
         var enhancedTrack: AVAssetTrack?
-        let enhancedURL = folder.appendingPathComponent(AudioTools.enhancedName)
-        if state.settings.audioEnhance, FileManager.default.fileExists(atPath: enhancedURL.path) {
+        if let name = AudioTools.processedName(enhance: state.settings.audioEnhance, boostDB: state.settings.audioBoostDB),
+           case let enhancedURL = folder.appendingPathComponent(name),
+           FileManager.default.fileExists(atPath: enhancedURL.path) {
             let enhanced = AVURLAsset(url: enhancedURL)
             enhancedAudioAsset = enhanced          // keep it alive (tracks only point weakly at their asset)
             enhancedTrack = try? await enhanced.loadTracks(withMediaType: .audio).first
@@ -601,7 +605,8 @@ final class EditorModel: ObservableObject {
             || old.settings.splits != state.settings.splits || old.settings.removedClips != state.settings.removedClips {
             scheduleRebuild()
         }
-        if old.settings.audioEnhance != state.settings.audioEnhance {
+        if old.settings.audioEnhance != state.settings.audioEnhance
+            || Int(old.settings.audioBoostDB.rounded()) != Int(state.settings.audioBoostDB.rounded()) {
             audioEnhanceChanged()
         }
         if old.settings.micVolume != state.settings.micVolume || old.settings.systemVolume != state.settings.systemVolume

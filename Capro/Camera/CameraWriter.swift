@@ -33,7 +33,8 @@ final class CameraWriter {
 
     /// Called from the camera's own queue.
     func append(_ sampleBuffer: CMSampleBuffer, hostPTS: CMTime) {
-        queue.async { self.appendOnQueue(sampleBuffer, hostPTS: hostPTS) }
+        let box = UncheckedBox(sampleBuffer)      // safe: the buffer is only read on `queue`
+        queue.async { self.appendOnQueue(box.value, hostPTS: hostPTS) }
     }
 
     private func appendOnQueue(_ sampleBuffer: CMSampleBuffer, hostPTS: CMTime) {
@@ -135,8 +136,10 @@ final class CameraWriter {
                                     frames: self.frames)
                 _ = ObjCExceptionCatcher.catching { input.markAsFinished() }
                 let once = OnceFlag()
+                let writerBox = UncheckedBox(writer)
                 writer.finishWriting {
                     guard once.claim() else { return }
+                    let writer = writerBox.value
                     if writer.status == .completed {
                         continuation.resume(returning: .success(result))
                     } else {

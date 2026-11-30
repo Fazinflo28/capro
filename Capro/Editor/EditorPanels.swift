@@ -747,17 +747,21 @@ struct AudioPanel: View {
             }
             if model.audioKinds.contains("mic") {
                 PanelSection {
-                    ToggleRow(title: "Enhance voice", icon: "waveform.badge.plus",
+                    ToggleRow(title: "Enhance voice (podcast sound)", icon: "waveform.badge.plus",
                               isOn: $model.state.settings.audioEnhance)
+                    Text("Reduces room echo, reverb and background noise, evens out loud and quiet parts, and adds warmth and clarity — crisp, like a podcast mic. Your original audio is kept.")
+                        .font(.system(size: 10.5)).foregroundStyle(.secondary)
+                    SliderRow(title: "Voice volume boost", icon: "speaker.wave.3.fill",
+                              subtitle: "Makes your voice louder without distorting",
+                              value: $model.state.settings.audioBoostDB, range: 0...12, defaultValue: 0,
+                              format: { String(format: "+%.0f dB", $0.rounded()) })
                     if let p = model.enhanceProgress {
                         HStack(spacing: 8) {
+                            Text("Processing").font(.system(size: 10.5)).foregroundStyle(.secondary)
                             ProgressView(value: p).tint(Theme.violet)
                             Text("\(Int(p * 100))%").font(.system(size: 10.5, design: .monospaced)).foregroundStyle(.secondary)
                             Button("Cancel") { model.cancelEnhancing() }.buttonStyle(ChipStyle(selected: false))
                         }
-                    } else {
-                        Text("Removes rumble and background hiss, evens out loud and quiet parts, and makes your voice clear and loud. Your original audio is kept.")
-                            .font(.system(size: 10.5)).foregroundStyle(.secondary)
                     }
                 }
                 PanelSection {
@@ -809,66 +813,97 @@ struct BubbleGlyph: View {
 
 struct ColorPanel: View {
     @ObservedObject var model: EditorModel
+    @State private var target: Target = .screen
+
+    enum Target: String, CaseIterable, Identifiable {
+        case screen = "Screen", camera = "Camera"
+        var id: String { rawValue }
+    }
+
+    private var grade: Binding<ColorGrade> {
+        target == .screen ? $model.state.settings.screenGrade : $model.state.settings.cameraGrade
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             PanelHeader(title: "Color", icon: "camera.filters")
-            gradeSection(title: "Screen recording", icon: "display",
-                         brightness: $model.state.settings.screenBrightness,
-                         contrast: $model.state.settings.screenContrast,
-                         saturation: $model.state.settings.screenSaturation,
-                         temperature: $model.state.settings.screenTemperature)
             if model.hasCamera {
-                gradeSection(title: "Camera", icon: "video.fill",
-                             brightness: $model.state.settings.cameraBrightness,
-                             contrast: $model.state.settings.cameraContrast,
-                             saturation: $model.state.settings.cameraSaturation,
-                             temperature: $model.state.settings.cameraTemperature)
+                Picker("", selection: $target) {
+                    ForEach(Target.allCases) { Text($0.rawValue).tag($0) }
+                }
+                .pickerStyle(.segmented)
+                .labelsHidden()
             }
-            Text("Color changes show in the preview and in every export. Your recording is never changed.")
+            PanelSection {
+                HStack {
+                    Text("Looks").font(.system(size: 12, weight: .semibold))
+                    Spacer()
+                    if !grade.wrappedValue.isNeutral {
+                        Button("Reset all") { withAnimation(Theme.spring) { grade.wrappedValue = ColorGrade() } }
+                            .buttonStyle(ChipStyle(selected: false))
+                    }
+                }
+                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: 3), spacing: 6) {
+                    ForEach(ColorLook.allCases) { look in
+                        LookTile(look: look, selected: grade.wrappedValue.look == look) {
+                            withAnimation(Theme.spring) { grade.wrappedValue.look = look }
+                        }
+                    }
+                }
+                if grade.wrappedValue.look != .natural {
+                    SliderRow(title: "Intensity", icon: "dial.medium", value: grade.amount, range: 0...1, defaultValue: 1)
+                }
+            }
+            PanelSection {
+                Text("Light").font(.system(size: 12, weight: .semibold))
+                signed("Exposure", "plusminus.circle", grade.adjust.exposure)
+                signed("Contrast", "circle.lefthalf.filled", grade.adjust.contrast)
+                signed("Highlights", "sun.max", grade.adjust.highlights)
+                signed("Shadows", "moon", grade.adjust.shadows)
+            }
+            PanelSection {
+                Text("Color").font(.system(size: 12, weight: .semibold))
+                signed("Temperature", "thermometer.medium", grade.adjust.temperature, hint: "Left = cooler (blue), right = warmer (orange)")
+                signed("Tint", "drop.halffull", grade.adjust.tint, hint: "Left = greener, right = more magenta")
+                signed("Saturation", "drop.fill", grade.adjust.saturation)
+                signed("Vibrance", "sparkles", grade.adjust.vibrance, hint: "Boosts dull colors but keeps skin natural")
+            }
+            Text("A look sets the style; the sliders fine-tune on top. Changes show in the preview and in every export.")
                 .font(.system(size: 10.5)).foregroundStyle(.secondary)
         }
     }
 
-    private struct Look: Identifiable {
-        let id: String
-        let b: Double, c: Double, s: Double, t: Double
+    private func signed(_ title: String, _ icon: String, _ value: Binding<Double>, hint: String? = nil) -> some View {
+        SliderRow(title: title, icon: icon, subtitle: hint, value: value, range: -1...1, defaultValue: 0,
+                  format: { String(format: "%+.0f", $0 * 100) })
     }
-    private let looks: [Look] = [
-        Look(id: "Natural", b: 0, c: 1, s: 1, t: 0),
-        Look(id: "Bright", b: 0.25, c: 1.05, s: 1.05, t: 0),
-        Look(id: "Warm", b: 0.05, c: 1.05, s: 1.1, t: 0.45),
-        Look(id: "Cool", b: 0, c: 1.05, s: 1.0, t: -0.45),
-        Look(id: "Vivid", b: 0, c: 1.15, s: 1.35, t: 0.05),
-        Look(id: "Mono", b: 0, c: 1.1, s: 0, t: 0),
-    ]
+}
 
-    private func gradeSection(title: String, icon: String,
-                              brightness: Binding<Double>, contrast: Binding<Double>,
-                              saturation: Binding<Double>, temperature: Binding<Double>) -> some View {
-        PanelSection {
-            Label(title, systemImage: icon).font(.system(size: 12, weight: .semibold))
-            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: 3), spacing: 6) {
-                ForEach(looks) { look in
-                    let selected = abs(brightness.wrappedValue - look.b) < 0.001 && abs(contrast.wrappedValue - look.c) < 0.001
-                        && abs(saturation.wrappedValue - look.s) < 0.001 && abs(temperature.wrappedValue - look.t) < 0.001
-                    Button(look.id) {
-                        withAnimation(Theme.spring) {
-                            brightness.wrappedValue = look.b; contrast.wrappedValue = look.c
-                            saturation.wrappedValue = look.s; temperature.wrappedValue = look.t
-                        }
+/// A look button with a tiny preview of how it changes skin, sky, purple and gray.
+private struct LookTile: View {
+    let look: ColorLook
+    let selected: Bool
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            VStack(spacing: 5) {
+                HStack(spacing: 0) {
+                    ForEach(Array(ColorCube.previewColors(look).enumerated()), id: \.offset) { _, color in
+                        Rectangle().fill(color)
                     }
-                    .buttonStyle(ChipStyle(selected: selected))
                 }
+                .frame(height: 22)
+                .clipShape(RoundedRectangle(cornerRadius: 5, style: .continuous))
+                Text(look.label).font(.system(size: 10.5, weight: .medium)).lineLimit(1).minimumScaleFactor(0.8)
             }
-            SliderRow(title: "Brightness", icon: "sun.max", value: brightness, range: -1...1, defaultValue: 0,
-                      format: { String(format: "%+.0f", $0 * 100) })
-            SliderRow(title: "Contrast", icon: "circle.lefthalf.filled", value: contrast, range: 0.5...1.5, defaultValue: 1)
-            SliderRow(title: "Saturation", icon: "drop.fill", value: saturation, range: 0...2, defaultValue: 1)
-            SliderRow(title: "Temperature", icon: "thermometer.medium", subtitle: "Left = cooler (blue), right = warmer (orange)",
-                      value: temperature, range: -1...1, defaultValue: 0,
-                      format: { String(format: "%+.0f", $0 * 100) })
+            .padding(5)
+            .background(RoundedRectangle(cornerRadius: 8, style: .continuous)
+                .fill(selected ? Theme.accentSoft : Color.white.opacity(0.03)))
+            .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous)
+                .strokeBorder(selected ? Theme.accent : Theme.hairline, lineWidth: selected ? 1.5 : 1))
         }
+        .buttonStyle(.plain)
     }
 }
 
@@ -891,6 +926,15 @@ struct TranscriptPanel: View {
                 }
             } else if let transcript = model.transcript, !transcript.words.isEmpty {
                 PanelSection {
+                    HStack {
+                        Label("\(transcript.words.count) words", systemImage: "text.word.spacing")
+                            .font(.system(size: 11, weight: .semibold)).foregroundStyle(Theme.lilac)
+                        Spacer()
+                        let removed = transcript.words.filter { model.isRemoved($0) }.count
+                        if removed > 0 {
+                            Text("\(removed) deleted").font(.system(size: 11)).foregroundStyle(.secondary)
+                        }
+                    }
                     Text("Click words to select them, then delete them from the video. Deleted words are crossed out — select them and click Restore to bring them back.")
                         .font(.system(size: 10.5)).foregroundStyle(.secondary)
                     HStack(spacing: 6) {
@@ -922,15 +966,18 @@ struct TranscriptPanel: View {
                     .buttonStyle(ChipStyle(selected: false))
             } else {
                 PanelSection {
-                    Text("Turn your voice into text, then delete words (like “um”, mistakes or pauses) right from the text — the video is cut to match.")
+                    Text(model.audioKinds.isEmpty
+                         ? "This recording has no sound, so there is nothing to transcribe."
+                         : "The transcript is made automatically when you open a recording. If it did not work (see the message below), try again:")
                         .font(.system(size: 11)).foregroundStyle(.secondary)
-                    Button { model.makeTranscript() } label: {
-                        Label("Make transcript", systemImage: "text.badge.plus")
-                            .font(.system(size: 12, weight: .semibold))
-                            .frame(maxWidth: .infinity)
+                    if !model.audioKinds.isEmpty {
+                        Button { model.makeTranscript() } label: {
+                            Label("Try again", systemImage: "arrow.clockwise")
+                                .font(.system(size: 12, weight: .semibold))
+                                .frame(maxWidth: .infinity)
+                        }
+                        .buttonStyle(ChipStyle(selected: true))
                     }
-                    .buttonStyle(ChipStyle(selected: true))
-                    .disabled(model.audioKinds.isEmpty)
                     Text("Uses Apple's speech recognition on this Mac. macOS asks for permission the first time.")
                         .font(.system(size: 10)).foregroundStyle(.tertiary)
                 }
@@ -965,7 +1012,9 @@ struct WordFlow: Layout {
     var lineSpacing: CGFloat = 4
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
-        let width = proposal.width ?? 260
+        // SwiftUI sometimes asks with no width or an infinite one: then use the panel's normal width.
+        var width: CGFloat = 250
+        if let w = proposal.width, w.isFinite, w > 40 { width = w }
         var x: CGFloat = 0, y: CGFloat = 0, lineHeight: CGFloat = 0
         for view in subviews {
             let size = view.sizeThatFits(.unspecified)
