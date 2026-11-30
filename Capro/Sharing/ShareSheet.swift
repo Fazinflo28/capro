@@ -98,7 +98,7 @@ struct ShareSheet: View {
                     .keyboardShortcut(.defaultAction)
                 }
             }
-        case .exporting, .uploading, .linking:
+        case .exporting, .uploading, .linking, .publishing:
             VStack(alignment: .leading, spacing: 10) {
                 ProgressView(value: job.progress).tint(Theme.accent)
                 HStack {

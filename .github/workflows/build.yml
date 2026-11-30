@@ -39,7 +39,10 @@ jobs:
             ARCHS="arm64 x86_64" ONLY_ACTIVE_ARCH=NO \
             CODE_SIGN_IDENTITY=- CODE_SIGN_STYLE=Manual DEVELOPMENT_TEAM= \
             build 2>&1 | tee build.log | grep -E "error:|warning:|\*\* BUILD" || true
-          test -d build/Build/Products/Release/Capro.app
+          # Fail loudly unless the compile really succeeded and the app has its program inside
+          grep -q "\*\* BUILD SUCCEEDED \*\*" build.log || { echo "::error::Build failed (see errors above)"; exit 1; }
+          test -x build/Build/Products/Release/Capro.app/Contents/MacOS/Capro || { echo "::error::Capro.app has no executable"; exit 1; }
+          lipo -info build/Build/Products/Release/Capro.app/Contents/MacOS/Capro
 
       - name: Show compile errors
         if: failure()
