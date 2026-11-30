@@ -179,19 +179,21 @@ enum CameraAspect: String, Codable, CaseIterable, Identifiable {
 
 /// How a vertical (9:16) video is laid out. The screen recording always stays horizontal (except "Follow").
 enum VerticalLayout: String, Codable, CaseIterable, Identifiable {
-    case split, center, follow
+    case split, center, free, follow
     var id: String { rawValue }
     var label: String {
         switch self {
-        case .split: return "Split screen"
+        case .split: return "Split"
         case .center: return "Centered"
-        case .follow: return "Follow cursor"
+        case .free: return "Freeform"
+        case .follow: return "Follow"
         }
     }
     var subtitle: String {
         switch self {
-        case .split: return "Screen on top, you below"
-        case .center: return "Screen in the middle, camera on top"
+        case .split: return "Screen and you in two parts (swap which one is on top)"
+        case .center: return "Screen in the middle, camera bubble on top"
+        case .free: return "Place and size the screen and your camera anywhere"
         case .follow: return "Screen fills the frame and follows your cursor"
         }
     }
@@ -375,6 +377,15 @@ struct RenderSettings: Codable, Equatable {
     var splitCameraFill = true                // camera fills the whole bottom area (split screen)
     var splitCameraSize: Double = 0.85        // camera size inside the bottom area when not filling
     var verticalScreenSize: Double = 1        // screen width in "Centered" (1 = full width)
+    var splitCameraOnTop = false              // split screen: camera above the screen
+    // Freeform (vertical): centres are 0…1 of the frame (x from left, y from top); sizes are × frame width
+    var freeScreenX: Double = 0.5
+    var freeScreenY: Double = 0.3
+    var freeScreenScale: Double = 1.0         // 1 = full width; up to 2.5 = bigger than the frame (edges cropped)
+    var freeCameraX: Double = 0.5
+    var freeCameraY: Double = 0.75
+    var freeCameraSize: Double = 0.8
+    var freeCameraBehind = false              // camera behind the screen instead of in front
     var cameraGrade = ColorGrade()
     var audioBoostDB: Double = 0              // extra voice volume, 0…+12 dB (made into the processed mic file)
     var systemVolume: Double = 0.8
@@ -455,6 +466,14 @@ extension RenderSettings {
         splitCameraFill = c.value(.splitCameraFill, d.splitCameraFill)
         splitCameraSize = c.value(.splitCameraSize, d.splitCameraSize)
         verticalScreenSize = c.value(.verticalScreenSize, d.verticalScreenSize)
+        splitCameraOnTop = c.value(.splitCameraOnTop, d.splitCameraOnTop)
+        freeScreenX = c.value(.freeScreenX, d.freeScreenX)
+        freeScreenY = c.value(.freeScreenY, d.freeScreenY)
+        freeScreenScale = c.value(.freeScreenScale, d.freeScreenScale)
+        freeCameraX = c.value(.freeCameraX, d.freeCameraX)
+        freeCameraY = c.value(.freeCameraY, d.freeCameraY)
+        freeCameraSize = c.value(.freeCameraSize, d.freeCameraSize)
+        freeCameraBehind = c.value(.freeCameraBehind, d.freeCameraBehind)
         cameraGrade = c.value(.cameraGrade, d.cameraGrade)
         audioBoostDB = c.value(.audioBoostDB, d.audioBoostDB)
         systemVolume = c.value(.systemVolume, d.systemVolume)

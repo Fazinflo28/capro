@@ -1085,6 +1085,10 @@ struct VerticalLayoutSection: View {
 
             switch layout {
             case .split:
+                if model.hasCamera {
+                    ToggleRow(title: "Camera on top", icon: "arrow.up.arrow.down",
+                              isOn: $model.state.settings.splitCameraOnTop)
+                }
                 SliderRow(title: "Screen area", icon: "rectangle.split.1x2", subtitle: "How much of the height the screen gets",
                           value: $model.state.settings.splitRatio, range: 0.3...0.7, defaultValue: 0.5)
                 if model.hasCamera {
@@ -1111,11 +1115,79 @@ struct VerticalLayoutSection: View {
                     Text("Place the camera with Camera → Camera position.")
                         .font(.system(size: 10.5)).foregroundStyle(.secondary)
                 }
+            case .free:
+                freeformControls
             case .follow:
                 Text("The screen is cropped to fill the vertical frame and pans with your cursor.")
                     .font(.system(size: 10.5)).foregroundStyle(.secondary)
             }
         }
+    }
+
+    // MARK: Freeform
+
+    private struct FreeArrangement: Identifiable {
+        let id: String
+        let screen: (x: Double, y: Double, scale: Double)
+        let camera: (x: Double, y: Double, size: Double)
+        let shape: BubbleShape
+    }
+
+    private let arrangements: [FreeArrangement] = [
+        FreeArrangement(id: "Screen top · You bottom", screen: (0.5, 0.27, 1.0), camera: (0.5, 0.72, 0.9), shape: .wide),
+        FreeArrangement(id: "You top · Screen bottom", screen: (0.5, 0.73, 1.0), camera: (0.5, 0.28, 0.9), shape: .wide),
+        FreeArrangement(id: "Big screen + bubble", screen: (0.5, 0.45, 1.6), camera: (0.5, 0.82, 0.36), shape: .circle),
+        FreeArrangement(id: "Big you + small screen", screen: (0.5, 0.2, 0.85), camera: (0.5, 0.62, 1.0), shape: .tall),
+    ]
+
+    @ViewBuilder
+    private var freeformControls: some View {
+        LazyVGrid(columns: [GridItem(.flexible(), spacing: 6), GridItem(.flexible(), spacing: 6)], spacing: 6) {
+            ForEach(arrangements) { a in
+                Button(a.id) {
+                    withAnimation(Theme.spring) {
+                        var st = model.state.settings
+                        st.freeScreenX = a.screen.x; st.freeScreenY = a.screen.y; st.freeScreenScale = a.screen.scale
+                        st.freeCameraX = a.camera.x; st.freeCameraY = a.camera.y; st.freeCameraSize = a.camera.size
+                        st.cameraAspect = a.shape.aspect; st.cameraRoundness = a.shape.roundness
+                        model.state.settings = st
+                    }
+                }
+                .buttonStyle(ChipStyle(selected: false))
+            }
+        }
+        Text("Screen recording").font(.system(size: 11.5, weight: .semibold)).padding(.top, 4)
+        SliderRow(title: "Size", icon: "arrow.up.left.and.arrow.down.right",
+                  subtitle: "Above 100% the screen is bigger than the frame (edges are cropped)",
+                  value: $model.state.settings.freeScreenScale, range: 0.4...2.5, defaultValue: 1)
+        SliderRow(title: "Left ↔ Right", icon: "arrow.left.and.right",
+                  value: $model.state.settings.freeScreenX, range: -0.25...1.25, defaultValue: 0.5,
+                  format: { Self.positionText($0, low: "Left", high: "Right") })
+        SliderRow(title: "Up ↕ Down", icon: "arrow.up.and.down",
+                  value: $model.state.settings.freeScreenY, range: -0.1...1.1, defaultValue: 0.3,
+                  format: { Self.positionText($0, low: "Up", high: "Down") })
+        if model.hasCamera {
+            Text("Camera").font(.system(size: 11.5, weight: .semibold)).padding(.top, 4)
+            cameraShapes
+            SliderRow(title: "Size", icon: "person.crop.square",
+                      value: $model.state.settings.freeCameraSize, range: 0.2...1.2, defaultValue: 0.8)
+            SliderRow(title: "Left ↔ Right", icon: "arrow.left.and.right",
+                      value: $model.state.settings.freeCameraX, range: 0...1, defaultValue: 0.5,
+                      format: { Self.positionText($0, low: "Left", high: "Right") })
+            SliderRow(title: "Up ↕ Down", icon: "arrow.up.and.down",
+                      value: $model.state.settings.freeCameraY, range: 0...1, defaultValue: 0.75,
+                      format: { Self.positionText($0, low: "Up", high: "Down") })
+            SliderRow(title: "Roundness", icon: "circle.dashed",
+                      value: $model.state.settings.cameraRoundness, range: 0...1, defaultValue: 0.3)
+            ToggleRow(title: "Camera behind the screen", icon: "square.3.layers.3d.down.backward",
+                      isOn: $model.state.settings.freeCameraBehind)
+        }
+    }
+
+    /// 0.5 → "Middle"; lower → "Left 20%"; higher → "Right 20%".
+    static func positionText(_ v: Double, low: String, high: String) -> String {
+        let d = Int(((v - 0.5) * 200).rounded())
+        return d == 0 ? "Middle" : (d < 0 ? "\(low) \(-d)%" : "\(high) \(d)%")
     }
 
     /// Wide / Square / Circle / Tall — the same shapes as the Camera tab.
@@ -1170,6 +1242,13 @@ private struct LayoutGlyph: View {
                 ZStack(alignment: .bottomTrailing) {
                     RoundedRectangle(cornerRadius: 1.5).fill(tint).frame(width: 20, height: 12)
                     Circle().fill(tint.opacity(0.7)).frame(width: 9, height: 9).offset(x: 2, y: 14)
+                }
+            case .free:
+                ZStack {
+                    RoundedRectangle(cornerRadius: 1.5).fill(tint).frame(width: 18, height: 11).offset(x: -3, y: -9)
+                    RoundedRectangle(cornerRadius: 3).fill(tint.opacity(0.65)).frame(width: 13, height: 13).offset(x: 4, y: 8)
+                    Image(systemName: "arrow.up.and.down.and.arrow.left.and.right").font(.system(size: 7))
+                        .foregroundStyle(.white.opacity(0.7)).offset(x: 6, y: -16)
                 }
             case .follow:
                 RoundedRectangle(cornerRadius: 2).fill(tint).frame(width: 22, height: 40)

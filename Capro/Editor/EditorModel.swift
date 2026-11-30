@@ -578,6 +578,9 @@ final class EditorModel: ObservableObject {
 
     /// Shows changes instantly. Paused: draw the frame directly (smooth while dragging sliders).
     /// Playing: the compositor already uses the newest settings. Only a new output shape reloads the player.
+    private var previewFramesStale = false
+    private var renewTask: Task<Void, Never>?
+
     private func refreshPreview() {
         guard let item = player.currentItem, composition != nil else { return }
         let size = previewRenderSize()
@@ -597,6 +600,27 @@ final class EditorModel: ObservableObject {
         }
         if !isPlaying, let snapshot = RenderState.shared.snapshot(for: id) {
             still.request(snapshot: snapshot, sourceTime: currentTime, size: size)
+        }
+        // The player keeps frames it already prepared with the OLD look; mark them out of date so they are
+        // re-rendered before playback (otherwise color grading etc. showed only when paused / in export).
+        previewFramesStale = true
+        if isPlaying {
+            renewTask?.cancel()
+            renewTask = Task { @MainActor in
+                try? await Task.sleep(nanoseconds: 150_000_000)      // wait until the slider settles
+                guard !Task.isCancelled else { return }
+                self.renewPlayerFrames()
+            }
+        }
+    }
+
+    /// Gives the player a fresh video composition so it re-renders every frame with the current settings.
+    private func renewPlayerFrames() {
+        guard previewFramesStale, let item = player.currentItem, composition != nil else { return }
+        previewFramesStale = false
+        let updated = makeVideoComposition(renderSize: previewRenderSize(), fps: 60)
+        if let problem = ObjCExceptionCatcher.catching({ item.videoComposition = updated }) {
+            report("Preview update failed: \(problem)")
         }
     }
 
@@ -714,6 +738,7 @@ final class EditorModel: ObservableObject {
             player.pause()
         } else {
             if clock.compTime >= trimmedDuration - 0.05 { seek(toSource: keptSegments.first?.start ?? trimStart) }
+            renewPlayerFrames()          // play with the CURRENT look (color, layout…), not stale frames
             player.play()
         }
     }

@@ -122,14 +122,27 @@ enum FrameRenderer {
         // gets all the remaining height.
         let fullWidthHeight = (O.width - 2 * pad) * H / max(W, 1) + 2 * pad
         let topHeight = min(O.height * CGFloat(min(max(s.splitRatio, 0.25), 0.75)), fullWidthHeight)
-        let splitLine = O.height - topHeight                                          // y of the divider (CI: y up)
+        // Bands in Core Image coordinates (y up). Normally the screen is on top; "Camera on top" swaps them.
+        let screenBand = s.splitCameraOnTop
+            ? CGRect(x: 0, y: 0, width: O.width, height: topHeight)
+            : CGRect(x: 0, y: O.height - topHeight, width: O.width, height: topHeight)
+        let cameraBand = s.splitCameraOnTop
+            ? CGRect(x: 0, y: topHeight, width: O.width, height: O.height - topHeight)
+            : CGRect(x: 0, y: 0, width: O.width, height: O.height - topHeight)
         var R: CGRect
         if fills {
             R = avail
         } else if vertical == .split {
-            let top = CGRect(x: 0, y: splitLine, width: O.width, height: O.height - splitLine).insetBy(dx: pad, dy: pad)
-            let fit = min(top.width / W, top.height / H)
-            R = CGRect(x: top.midX - W * fit / 2, y: top.midY - H * fit / 2, width: W * fit, height: H * fit)
+            let band = screenBand.insetBy(dx: pad, dy: pad)
+            let fit = min(band.width / W, band.height / H)
+            R = CGRect(x: band.midX - W * fit / 2, y: band.midY - H * fit / 2, width: W * fit, height: H * fit)
+        } else if vertical == .free {
+            // Freeform: any size (even bigger than the frame) and any position.
+            let w = O.width * CGFloat(min(max(s.freeScreenScale, 0.3), 2.5))
+            let h = w * H / max(W, 1)
+            let cx = O.width * CGFloat(s.freeScreenX)
+            let cy = O.height * (1 - CGFloat(s.freeScreenY))
+            R = CGRect(x: cx - w / 2, y: cy - h / 2, width: w, height: h)
         } else {
             // Centered (vertical) uses a width slider; landscape fits the whole screen.
             let widthShare = vertical == .center ? CGFloat(min(max(s.verticalScreenSize, 0.4), 1)) : 1
@@ -137,7 +150,7 @@ enum FrameRenderer {
             R = CGRect(x: (O.width - W * fit) / 2, y: (O.height - H * fit) / 2, width: W * fit, height: H * fit)
         }
         // Position sliders: slide the screen into the free space (up to the frame edge).
-        if vertical != .split {
+        if vertical != .split && vertical != .free {
             let freeX = (O.width - R.width) / 2, freeY = (O.height - R.height) / 2
             R.origin.x += CGFloat(s.screenOffsetX) * freeX
             R.origin.y -= CGFloat(s.screenOffsetY) * freeY      // Core Image's y goes up
@@ -213,6 +226,47 @@ enum FrameRenderer {
             .transformed(by: CGAffineTransform(translationX: R.minX, y: R.minY))
             .cropped(to: R)
 
+        // 6. Camera (built here, drawn in front of the screen — or behind it in Freeform if chosen)
+        var cameraLayer: CIImage?
+        if s.showCamera, snap.hasCamera, let camera, vertical == .split {
+            // Split screen: the camera is its own part of the frame (it does not shrink during zooms).
+            let band = cameraBand.insetBy(dx: pad, dy: pad)
+            var target = band
+            if !s.splitCameraFill {
+                let aspect = CGFloat(s.cameraAspect.value)
+                var h = band.height * CGFloat(min(max(s.splitCameraSize, 0.2), 1))
+                var w = h * aspect
+                if w > band.width { w = band.width; h = w / aspect }
+                target = CGRect(x: band.midX - w / 2, y: band.midY - h / 2, width: w, height: h)
+            }
+            if target.width > 4 && target.height > 4 {
+                cameraLayer = cameraImage(camera, settings: s, outputSize: O, sizeFactor: 1, alpha: 1, target: target)
+            }
+        } else if s.showCamera, snap.hasCamera, let camera, vertical == .free {
+            let aspect = CGFloat(s.cameraAspect.value)
+            var w = O.width * CGFloat(min(max(s.freeCameraSize, 0.15), 1.2))
+            var h = w / aspect
+            if h > O.height * 0.95 { h = O.height * 0.95; w = h * aspect }
+            let cx = O.width * CGFloat(s.freeCameraX)
+            let cy = O.height * (1 - CGFloat(s.freeCameraY))
+            cameraLayer = cameraImage(camera, settings: s, outputSize: O, sizeFactor: 1, alpha: 1,
+                                      target: CGRect(x: cx - w / 2, y: cy - h / 2, width: w, height: h))
+        } else if s.showCamera, snap.hasCamera, let camera {
+            let amount = hasMotion ? snap.motion.zoomAmount[i] : 0
+            var sizeFactor: CGFloat = 1
+            var alpha: CGFloat = 1
+            switch s.cameraDuringZoom {
+            case .nothing: break
+            case .reduce: sizeFactor = 1 - 0.4 * amount
+            case .hide: alpha = 1 - amount
+            }
+            if alpha > 0.01 {
+                cameraLayer = cameraImage(camera, settings: s, outputSize: O, sizeFactor: sizeFactor, alpha: alpha)
+            }
+        }
+        let cameraBehind = vertical == .free && s.freeCameraBehind
+        if cameraBehind, let cameraLayer { frame = cameraLayer.composited(over: frame) }
+
         // 5. Shadow + rounded screen
         if s.shadow > 0.01 {
             let shadowShape = roundedRect(R, radius: radius, color: CIColor(red: 0, green: 0, blue: 0, alpha: CGFloat(0.75 * s.shadow)))
@@ -228,37 +282,8 @@ enum FrameRenderer {
             kCIInputMaskImageKey: mask,
         ])
         frame = rounded.composited(over: frame)
+        if !cameraBehind, let cameraLayer { frame = cameraLayer.composited(over: frame) }
 
-        // 6. Camera bubble
-        if s.showCamera, snap.hasCamera, let camera, vertical == .split {
-            // Split screen: the camera is its own part of the frame (it does not shrink during zooms).
-            let bottom = CGRect(x: 0, y: 0, width: O.width, height: splitLine).insetBy(dx: pad, dy: pad)
-            var target = bottom
-            if !s.splitCameraFill {
-                let aspect = CGFloat(s.cameraAspect.value)
-                var h = bottom.height * CGFloat(min(max(s.splitCameraSize, 0.2), 1))
-                var w = h * aspect
-                if w > bottom.width { w = bottom.width; h = w / aspect }
-                target = CGRect(x: bottom.midX - w / 2, y: bottom.midY - h / 2, width: w, height: h)
-            }
-            if target.width > 4 && target.height > 4 {
-                frame = cameraImage(camera, settings: s, outputSize: O, sizeFactor: 1, alpha: 1, target: target)
-                    .composited(over: frame)
-            }
-        } else if s.showCamera, snap.hasCamera, let camera {
-            let amount = hasMotion ? snap.motion.zoomAmount[i] : 0
-            var sizeFactor: CGFloat = 1
-            var alpha: CGFloat = 1
-            switch s.cameraDuringZoom {
-            case .nothing: break
-            case .reduce: sizeFactor = 1 - 0.4 * amount
-            case .hide: alpha = 1 - amount
-            }
-            if alpha > 0.01 {
-                frame = cameraImage(camera, settings: s, outputSize: O, sizeFactor: sizeFactor, alpha: alpha)
-                    .composited(over: frame)
-            }
-        }
         return frame.cropped(to: outRect)
     }
 
