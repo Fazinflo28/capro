@@ -23,6 +23,7 @@
     "replay-theater@claude-mods": true,
     "research-router@claude-mods": true,
     "savings-proof@claude-mods": true,
-    "screen-share@claude-mods": true
+    "screen-share@claude-mods": true,
+    "visuals@claude-mods": true
   }
 }
