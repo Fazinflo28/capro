@@ -1,0 +1,28 @@
+{
+  "extraKnownMarketplaces": {
+    "claude-mods": {
+      "source": {
+        "source": "github",
+        "repo": "Fazinflo28/claude-mods"
+      }
+    }
+  },
+  "enabledPlugins": {
+    "brain-dump@claude-mods": true,
+    "cache-clock@claude-mods": true,
+    "chat-inventory@claude-mods": true,
+    "compact-at@claude-mods": true,
+    "efficient-browser-use@claude-mods": true,
+    "effort-optimizer@claude-mods": true,
+    "handoff@claude-mods": true,
+    "helper-desk@claude-mods": true,
+    "input-router@claude-mods": true,
+    "model-router@claude-mods": true,
+    "mods@claude-mods": true,
+    "reflect@claude-mods": true,
+    "replay-theater@claude-mods": true,
+    "research-router@claude-mods": true,
+    "savings-proof@claude-mods": true,
+    "screen-share@claude-mods": true
+  }
+}
