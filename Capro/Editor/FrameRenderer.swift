@@ -432,6 +432,7 @@ final class ProCompositor: NSObject, AVVideoCompositing {
     private let queue = DispatchQueue(label: "Capro.compositor", qos: .userInitiated)
     private var renderContext: AVVideoCompositionRenderContext?
     private var cameraReader: CameraFrameReader?     // only used on `queue`
+    private var lastScreen: CIImage?                 // only used on `queue`
 
     /// Take the decoder's own YUV frames (Core Image reads them directly on the GPU). Asking for BGRA made
     /// the decoder convert every full-size Retina frame first — a big part of the editor's playback lag.
@@ -454,11 +455,22 @@ final class ProCompositor: NSObject, AVVideoCompositing {
     func startRequest(_ request: AVAsynchronousVideoCompositionRequest) {
         queue.async {
             guard let instruction = request.videoCompositionInstruction as? ProInstruction,
-                  let screen = request.sourceFrame(byTrackID: instruction.screenTrackID),
                   let output = request.renderContext.newPixelBuffer() else {
                 request.finish(with: NSError(domain: "Capro", code: 1,
                                              userInfo: [NSLocalizedDescriptionKey: "A video frame could not be prepared."]))
                 return
+            }
+            // A missing screen frame (right at a cut, or past the last frame of raw.mov) used to fail the request,
+            // which stops the whole export ("Operation Stopped"). Show the previous frame instead.
+            let screenImage: CIImage
+            if let screen = request.sourceFrame(byTrackID: instruction.screenTrackID) {
+                screenImage = CIImage(cvPixelBuffer: screen)
+                self.lastScreen = screenImage
+            } else if let lastScreen = self.lastScreen {
+                screenImage = lastScreen
+            } else {
+                let size = RenderState.shared.snapshot(for: instruction.editorID)?.videoSize ?? request.renderContext.size
+                screenImage = CIImage(color: .black).cropped(to: CGRect(origin: .zero, size: size))
             }
             let size = request.renderContext.size
             let t = request.compositionTime.seconds + instruction.trimStart
@@ -473,10 +485,10 @@ final class ProCompositor: NSObject, AVVideoCompositing {
 
             let image: CIImage
             if let snapshot = RenderState.shared.snapshot(for: instruction.editorID) {
-                image = FrameRenderer.render(screen: screen, camera: camera, sourceTime: t,
-                                             outputSize: size, snapshot: snapshot)
+                image = FrameRenderer.render(screenImage: screenImage, cameraImage: camera.map { CIImage(cvPixelBuffer: $0) },
+                                             sourceTime: t, outputSize: size, snapshot: snapshot)
             } else {
-                image = CIImage(cvPixelBuffer: screen)
+                image = screenImage
             }
             Self.ciContext.render(image, to: output, bounds: CGRect(origin: .zero, size: size),
                                   colorSpace: CGColorSpace(name: CGColorSpace.sRGB))

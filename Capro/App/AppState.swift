@@ -93,6 +93,7 @@ final class AppState: ObservableObject {
     private var hiddenWindows: [NSWindow] = []
     private var activationObserver: NSObjectProtocol?
     private var resignObserver: NSObjectProtocol?
+    private var keyWindowObserver: NSObjectProtocol?
 
     private init() {
         // Restore last-used choices
@@ -135,10 +136,26 @@ final class AppState: ObservableObject {
                                                                     object: nil, queue: .main) { [weak self] _ in
             Task { @MainActor in
                 CameraManager.shared.feedsWindowPreview = true
-                if let self, self.recorderWindowVisible { await self.resumeCameraIfWanted() }
+                // Only when the RECORDER is in front — not when you come back to the editor (the recorder window
+                // is often still open behind it, which used to switch the camera bubble on over the editor).
+                if let self, self.recorderWindowInFront { await self.resumeCameraIfWanted() }
                 self?.refreshPermissions()
                 self?.refreshDevices()
                 self?.refreshPreview()
+            }
+        }
+        // The camera (and its floating bubble) only runs while the recorder window is the one you're using.
+        // Switching to the editor, library or settings turns it off; going back to the recorder turns it on again.
+        keyWindowObserver = NotificationCenter.default.addObserver(forName: NSWindow.didBecomeKeyNotification,
+                                                                   object: nil, queue: .main) { [weak self] note in
+            guard let window = note.object as? NSWindow, !(window is NSPanel) else { return }
+            Task { @MainActor in
+                guard let self, self.phase == .idle else { return }
+                if Self.isRecorderWindow(window) {
+                    await self.resumeCameraIfWanted()
+                } else {
+                    self.pauseCamera()
+                }
             }
         }
         // Save power: the live preview only runs while Capro is the front app.
@@ -455,11 +472,26 @@ final class AppState: ObservableObject {
 
     /// Is the recorder window on screen? (The camera only runs while you can see it, or while recording.)
     var recorderWindowVisible: Bool {
-        NSApp.windows.contains { $0.isVisible && $0.title == "Capro" && !($0 is NSPanel) }
+        NSApp.windows.contains { $0.isVisible && Self.isRecorderWindow($0) }
+    }
+
+    /// Is the recorder window the one in front (key window, or the front-most window while none is key yet)?
+    var recorderWindowInFront: Bool {
+        if let key = NSApp.keyWindow, !(key is NSPanel) { return Self.isRecorderWindow(key) }
+        guard let front = NSApp.orderedWindows.first(where: { $0.isVisible && !($0 is NSPanel) }) else { return false }
+        return Self.isRecorderWindow(front)
+    }
+
+    static func isRecorderWindow(_ window: NSWindow) -> Bool {
+        window.title == "Capro" && !(window is NSPanel)
     }
 
     func cameraSelectionChanged() async {
         guard cameraEnabled else { return }
+        // The camera list can change by itself (iPhone / USB cameras coming and going, the list refreshing when
+        // Capro comes to the front). That must not switch the camera on while you're in the editor: only restart
+        // it if it is already running, or if you changed it yourself in the recorder.
+        guard cameraHardwareOn || recorderWindowInFront else { return }
         await setCameraEnabled(true)
     }
 

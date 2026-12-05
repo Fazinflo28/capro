@@ -122,11 +122,24 @@ final class ExportJob: ObservableObject {
             if case .failed = phase {} else { phase = .cancelled }
             cleanUp(deleteFile: true)
         case .failed:
-            fail("Export failed: \(session.error?.localizedDescription ?? "unknown error")", folder: folder)
+            fail("Export failed: \(Self.describe(session.error))", folder: folder)
             cleanUp(deleteFile: true)
         default:
             break
         }
+    }
+
+    /// "Operation Stopped" alone says nothing — add AVFoundation's reason and the underlying error.
+    static func describe(_ error: Error?) -> String {
+        guard let error else { return "unknown error" }
+        let ns = error as NSError
+        var parts = [ns.localizedDescription]
+        if let reason = ns.localizedFailureReason, !reason.isEmpty, reason != ns.localizedDescription { parts.append(reason) }
+        if let underlying = ns.userInfo[NSUnderlyingErrorKey] as? NSError {
+            parts.append("(\(underlying.domain) \(underlying.code): \(underlying.localizedDescription))")
+        }
+        parts.append("[\(ns.domain) \(ns.code)]")
+        return parts.joined(separator: " ")
     }
 
     private func fail(_ message: String, folder: URL?) {

@@ -375,6 +375,8 @@ final class EditorModel: ObservableObject {
         }
         let audioTracks = try await raw.loadTracks(withMediaType: .audio)
         let natural = try await screenTrack.load(.naturalSize)
+        // The screen video can end a moment before the sound; never ask for screen video that isn't there.
+        let screenEnd = (try? await screenTrack.load(.timeRange))?.end.seconds ?? duration
         if natural.width > 0 { videoSize = natural }
 
         let comp = AVMutableComposition()
@@ -433,23 +435,29 @@ final class EditorModel: ObservableObject {
         var newPieces: [(range: CMTimeRange, sourceStart: Double)] = []
         let ts: CMTimeScale = 600
         for seg in keptSegments {
+            let segEnd = screenEnd > 0.1 ? min(seg.end, screenEnd) : seg.end
             let range = CMTimeRange(start: CMTime(seconds: seg.start, preferredTimescale: ts),
-                                    end: CMTime(seconds: seg.end, preferredTimescale: ts))
+                                    end: CMTime(seconds: segEnd, preferredTimescale: ts))
             guard range.duration.seconds > 0.02 else { continue }
             try screen.insertTimeRange(range, of: screenTrack, at: cursor)
+            let pieceEnd = cursor + range.duration
             for pair in audioPairs {
                 try? pair.target.insertTimeRange(range, of: pair.source, at: cursor)
             }
             if let camTrack, let camTarget {
                 let camStart = max(0, seg.start - camOffset)
-                let camEnd = min(camLength, seg.end - camOffset)
-                if camEnd > camStart + 0.02 {
+                let camEnd = min(camLength, segEnd - camOffset)
+                let insertAt = cursor + CMTime(seconds: (camStart + camOffset) - seg.start, preferredTimescale: ts)
+                var camRange = CMTimeRange(start: CMTime(seconds: camStart, preferredTimescale: ts),
+                                           end: CMTime(seconds: camEnd, preferredTimescale: ts))
+                // Never let a camera piece run past the end of its screen piece. Rounding used to make it a
+                // tiny bit longer; after many cuts (transcript editing) the camera ran past the end of the
+                // video, AVFoundation rejected the whole edit — black preview and "Export failed: Operation Stopped".
+                let room = pieceEnd - insertAt
+                if CMTimeCompare(camRange.duration, room) > 0 { camRange.duration = room }
+                if camEnd > camStart + 0.02 && camRange.duration.seconds > 0.02 && insertAt < pieceEnd {
                     do {
-                        try camTarget.insertTimeRange(
-                            CMTimeRange(start: CMTime(seconds: camStart, preferredTimescale: ts),
-                                        end: CMTime(seconds: camEnd, preferredTimescale: ts)),
-                            of: camTrack,
-                            at: cursor + CMTime(seconds: (camStart + camOffset) - seg.start, preferredTimescale: ts))
+                        try camTarget.insertTimeRange(camRange, of: camTrack, at: insertAt)
                     } catch {
                         ErrorLog.shared.log("Editor: camera could not be added to the video: \(error.localizedDescription)",
                                             projectFolder: folder)
@@ -458,6 +466,12 @@ final class EditorModel: ObservableObject {
             }
             newPieces.append((CMTimeRange(start: cursor, duration: range.duration), seg.start))
             cursor = cursor + range.duration
+        }
+        // Safety net: no track may be longer than the screen video (the video instructions must cover the
+        // whole edit exactly, or both the preview and the export fail).
+        for track in comp.tracks where CMTimeCompare(track.timeRange.end, cursor) > 0 {
+            let extra = CMTimeRange(start: cursor, end: track.timeRange.end)
+            track.removeTimeRange(extra)
         }
         pieces = newPieces
         cameraTrackID = camTarget?.trackID
@@ -505,10 +519,17 @@ final class EditorModel: ObservableObject {
                                               trimStart: trimStart, editorID: id,
                                               cameraSource: cameraSource, cameraOffset: cameraSourceOffset)]
         } else {
-            vc.instructions = pieces.map { piece in
-                ProInstruction(timeRange: piece.range, screenTrackID: screenTrackID, cameraTrackID: cameraTrackID,
-                               trimStart: piece.sourceStart - piece.range.start.seconds, editorID: id,
-                               cameraSource: cameraSource, cameraOffset: cameraSourceOffset)
+            // The instructions must cover the composition from 0 to its very end with no gap; if any track is
+            // still a hair longer than the screen pieces, the last instruction is stretched to cover it.
+            let total = composition?.duration ?? .zero
+            vc.instructions = pieces.enumerated().map { index, piece in
+                var range = piece.range
+                if index == pieces.count - 1, CMTimeCompare(total, range.end) > 0 {
+                    range = CMTimeRange(start: range.start, end: total)
+                }
+                return ProInstruction(timeRange: range, screenTrackID: screenTrackID, cameraTrackID: cameraTrackID,
+                                      trimStart: piece.sourceStart - piece.range.start.seconds, editorID: id,
+                                      cameraSource: cameraSource, cameraOffset: cameraSourceOffset)
             }
         }
         return vc
