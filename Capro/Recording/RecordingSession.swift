@@ -29,6 +29,7 @@ struct RecordingStats: Equatable {
     var micBuffers = 0
     var micDropped = 0
     var micPeak: Int = 0          // loudest sample seen (0…32767); 0 = pure silence
+    var micRecentPeak: Int = 0    // loudest sample in the last second (for the live mic light)
     var systemAudioBuffers = 0
     var cameraFrames = 0
 }
@@ -418,7 +419,9 @@ final class RecordingSession: NSObject, SCStreamOutput, SCStreamDelegate, AVCapt
     func captureOutput(_ output: AVCaptureOutput, didOutput sampleBuffer: CMSampleBuffer, from connection: AVCaptureConnection) {
         guard !stopping, !failed, let micInput else { return }
         lastMicDate = Date()
-        stats.micPeak = max(stats.micPeak, Self.peakLevel(sampleBuffer))
+        let level = Self.peakLevel(sampleBuffer)
+        stats.micPeak = max(stats.micPeak, level)
+        stats.micRecentPeak = max(stats.micRecentPeak, level)
         let hostPTS = SampleTiming.toHost(sampleBuffer.presentationTimeStamp, from: micSession?.synchronizationClock)
         if appendAudio(sampleBuffer, hostPTS: hostPTS, to: micInput) {
             stats.micBuffers += 1
@@ -608,7 +611,9 @@ final class RecordingSession: NSObject, SCStreamOutput, SCStreamDelegate, AVCapt
             }
         }
 
+        if micGaveUp { stats.micRecentPeak = -1 }       // -1 = the mic stopped
         let snapshot = stats
+        stats.micRecentPeak = 0
         let callback = onStats
         DispatchQueue.main.async { callback?(snapshot) }
     }

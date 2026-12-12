@@ -69,6 +69,10 @@ final class AppState: ObservableObject {
     // Live info
     @Published var elapsed: TimeInterval = 0
     @Published var stats = RecordingStats()
+    /// Live microphone level while recording (0…1), shown on the recording pill. -1 = the mic stopped.
+    @Published private(set) var micLiveLevel: Double = 0
+    /// The microphone used for the current recording (shown on the pill).
+    @Published private(set) var recordingMicName: String?
     @Published var errorMessage: String?
     @Published var infoMessage: String?
     @Published var lastProjectFolder: URL?
@@ -642,10 +646,16 @@ final class AppState: ObservableObject {
         }
         session.onStats = { [weak self] stats in
             Task { @MainActor in
-                guard let self, !self.hideWindowWhileRecording else { return }   // nobody is looking: skip the redraw
+                guard let self else { return }
+                // The pill is always visible, so its mic light is always updated.
+                let live = stats.micRecentPeak < 0 ? -1 : min(1, Double(stats.micRecentPeak) / 12_000)
+                if abs(live - self.micLiveLevel) > 0.02 { self.micLiveLevel = live }
+                guard !self.hideWindowWhileRecording else { return }   // nobody is looking: skip the redraw
                 self.stats = stats
             }
         }
+        recordingMicName = mic?.localizedName
+        micLiveLevel = 0
         mouseLogger = MouseEventLogger()
         mouseLogger.start()
         if let frame = CameraBubbleController.shared.frameInScreenPoints { mouseLogger.recordBubble(frame) }

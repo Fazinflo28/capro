@@ -37,6 +37,11 @@ struct MainView: View {
             state.pauseCamera()          // window closed: camera off
         }
         .onChange(of: state.selectedDisplayID) { _, _ in state.refreshPreview() }
+        .onChange(of: state.selectedMicID) { _, newID in
+            // Picked another mic: test that one (or forget the old result).
+            if micTester.isRunning { micTester.start(device: state.microphones.first { $0.uniqueID == newID }) }
+            else { micTester.clearResult() }
+        }
         .onChange(of: state.selectedWindowID) { _, _ in state.refreshPreview() }
     }
 
@@ -301,8 +306,11 @@ struct MainView: View {
                     .disabled(isBusy)
                 }
                 if micTester.isRunning {
-                    Text(micTester.heardSomething ? "✓ The microphone hears you." : "Say something… the bar should move.")
+                    Text(micTester.heardSomething ? "✓ \(micTester.testedName) hears you."
+                                                  : "Testing \(micTester.testedName)… say something, the bar should move.")
                         .font(.caption).foregroundStyle(micTester.heardSomething ? Theme.accent : .secondary)
+                } else if let result = micTester.result {
+                    MicTestResultText(result: result)
                 }
                 Picker("", selection: $state.selectedMicID) {
                     Label("System default", systemImage: "mic")
@@ -506,6 +514,28 @@ struct MessageBanner: View {
 }
 
 /// Simple horizontal level meter (one purple, no glow).
+struct MicTestResultText: View {
+    let result: MicTester.Result
+    var body: some View {
+        switch result {
+        case .heard(let name):
+            Label("\(name) works — Capro hears you.", systemImage: "checkmark.circle.fill")
+                .font(.caption).foregroundStyle(Theme.accent)
+        case .silent(let name):
+            Label("\(name) is connected but only sent silence. Check it isn't muted, turn its gain up, or pick another mic.",
+                  systemImage: "exclamationmark.triangle.fill")
+                .font(.caption).foregroundStyle(.orange)
+        case .nothing(let name):
+            Label("No sound came from \(name). Unplug and replug it, close other apps using it, or pick another mic.",
+                  systemImage: "xmark.octagon.fill")
+                .font(.caption).foregroundStyle(.red)
+        case .failed(let message):
+            Label(message, systemImage: "xmark.octagon.fill")
+                .font(.caption).foregroundStyle(.red)
+        }
+    }
+}
+
 struct MicLevelBar: View {
     let level: Double
     let active: Bool

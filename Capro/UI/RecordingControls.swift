@@ -10,7 +10,7 @@ final class RecordingControlsPanel {
 
     func show(state: AppState) {
         if panel == nil {
-            let panel = NSPanel(contentRect: NSRect(x: 0, y: 0, width: 250, height: 54),
+            let panel = NSPanel(contentRect: NSRect(x: 0, y: 0, width: 290, height: 54),
                                 styleMask: [.borderless, .nonactivatingPanel],
                                 backing: .buffered, defer: false)
             panel.level = .floating
@@ -43,6 +43,28 @@ final class RecordingControlsPanel {
     }
 }
 
+/// Small mic icon + 3 bars that light up with your voice while recording (red slash if the mic stopped).
+struct MicLight: View {
+    let level: Double
+    let paused: Bool
+    var body: some View {
+        HStack(spacing: 3) {
+            Image(systemName: level < 0 ? "mic.slash.fill" : "mic.fill")
+                .font(.system(size: 11, weight: .semibold))
+                .foregroundStyle(level < 0 ? Theme.recordRed : .white.opacity(0.85))
+            HStack(alignment: .bottom, spacing: 2) {
+                ForEach(0..<3) { i in
+                    let threshold = [0.02, 0.12, 0.35][i]
+                    RoundedRectangle(cornerRadius: 1)
+                        .fill(!paused && level >= threshold ? Theme.accent : Color.white.opacity(0.18))
+                        .frame(width: 3, height: CGFloat(5 + i * 4))
+                }
+            }
+            .animation(.easeOut(duration: 0.15), value: level)
+        }
+    }
+}
+
 struct RecordingControlsView: View {
     @EnvironmentObject var state: AppState
 
@@ -57,6 +79,12 @@ struct RecordingControlsView: View {
             Text(state.elapsedText)
                 .font(.system(size: 15, weight: .semibold, design: .monospaced))
                 .frame(minWidth: 56, alignment: .leading)
+            if let micName = state.recordingMicName {
+                MicLight(level: state.micLiveLevel, paused: state.isPaused)
+                    .help(state.micLiveLevel < 0
+                          ? "\(micName) stopped sending sound"
+                          : "Recording from \(micName) — the bars move when it hears you")
+            }
             Divider().frame(height: 20)
             Button { state.togglePause() } label: {
                 Image(systemName: state.isPaused ? "play.fill" : "pause.fill").font(.system(size: 14, weight: .bold))
@@ -74,7 +102,7 @@ struct RecordingControlsView: View {
             .help("Stop (⌘⇧2)")
         }
         .padding(.horizontal, 16)
-        .frame(width: 250, height: 54)
+        .frame(width: 290, height: 54)
         .background(LinearGradient(colors: [Color(white: 0.12).opacity(0.92), Color(white: 0.05).opacity(0.95)], startPoint: .top, endPoint: .bottom), in: Capsule())
         .overlay(Capsule().strokeBorder(.white.opacity(0.12)))
         .environment(\.colorScheme, .dark)
