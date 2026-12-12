@@ -22,6 +22,7 @@ final class ExportJob: ObservableObject {
     private var outputURL: URL?
     private var folder: URL?
     static let stallTimeout: TimeInterval = 30
+    private var stallLimit: TimeInterval = 30
 
     var isRunning: Bool { phase == .running }
 
@@ -57,12 +58,16 @@ final class ExportJob: ObservableObject {
             session.outputFileType = .mp4
             session.videoComposition = videoComposition
             session.audioMix = mix
-            session.shouldOptimizeForNetworkUse = true
+            // Off: "optimize for network" rewrites the whole finished MP4 at the end. For a long export that took
+            // minutes with no progress, the stall check below cancelled it and deleted the finished file.
+            session.shouldOptimizeForNetworkUse = false
         }) {
             fail("Export could not be set up: \(problem)", folder: model.folder)
             return
         }
         ErrorLog.shared.note("Export started: \(Int(size.width))×\(Int(size.height)) \(s.exportFPS) fps")
+        // 4K frames take much longer each; a busy Mac can pause progress for a while without being stuck.
+        stallLimit = size.width * size.height > 4_000_000 ? 120 : 60
 
         self.session = session
         self.outputURL = url
@@ -104,9 +109,10 @@ final class ExportJob: ObservableObject {
             lastProgress = p
             lastChange = Date()
             progress = Double(p)
-        } else if Date().timeIntervalSince(lastChange) > Self.stallTimeout {
+        } else if p < 0.99, Date().timeIntervalSince(lastChange) > stallLimit {
+            // (At 99–100 % the file is being closed: never cancel then, it would delete a finished export.)
             session.cancelExport()
-            fail("Export stopped: no progress for \(Int(Self.stallTimeout)) seconds. Try 1080p, or close other heavy apps and try again.", folder: folder)
+            fail("Export stopped: no progress for \(Int(stallLimit)) seconds. Try 1080p, or close other heavy apps and try again.", folder: folder)
             cleanUp(deleteFile: true)
         }
     }

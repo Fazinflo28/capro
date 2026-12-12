@@ -938,12 +938,13 @@ struct TranscriptPanel: View {
                     Button("Cancel") { model.cancelTranscript() }.buttonStyle(ChipStyle(selected: false))
                 }
             } else if let transcript = model.transcript, !transcript.words.isEmpty {
+                let removedIDs = model.removedWordIDs()
                 PanelSection {
                     HStack {
                         Label("\(transcript.words.count) words", systemImage: "text.word.spacing")
                             .font(.system(size: 11, weight: .semibold)).foregroundStyle(Theme.lilac)
                         Spacer()
-                        let removed = transcript.words.filter { model.isRemoved($0) }.count
+                        let removed = removedIDs.count
                         if removed > 0 {
                             Text("\(removed) deleted").font(.system(size: 11)).foregroundStyle(.secondary)
                         }
@@ -951,8 +952,8 @@ struct TranscriptPanel: View {
                     Text("Click words to select them, then delete them from the video. Deleted words are crossed out — select them and click Restore to bring them back.")
                         .font(.system(size: 10.5)).foregroundStyle(.secondary)
                     HStack(spacing: 6) {
-                        let selectedRemoved = transcript.words.contains { model.selectedWordIDs.contains($0.id) && model.isRemoved($0) }
-                        let selectedKept = transcript.words.contains { model.selectedWordIDs.contains($0.id) && !model.isRemoved($0) }
+                        let selectedRemoved = model.selectedWordIDs.contains { removedIDs.contains($0) }
+                        let selectedKept = model.selectedWordIDs.contains { !removedIDs.contains($0) }
                         Button { model.deleteSelectedWords() } label: { Label("Delete", systemImage: "scissors") }
                             .buttonStyle(ChipStyle(selected: selectedKept)).disabled(!selectedKept)
                         Button { model.restoreSelectedWords() } label: { Label("Restore", systemImage: "arrow.uturn.backward") }
@@ -965,13 +966,22 @@ struct TranscriptPanel: View {
                         .buttonStyle(ChipStyle(selected: false))
                 }
                 PanelSection {
-                    WordFlow(spacing: 3, lineSpacing: 5) {
-                        ForEach(transcript.words) { word in
-                            WordChip(word: word, selected: model.selectedWordIDs.contains(word.id),
-                                     removed: model.isRemoved(word))
-                                .onTapGesture { model.toggleSelection(word) }
-                                .simultaneousGesture(TapGesture(count: 2).onEnded { model.seek(toSource: word.start) })
-                                .help(String(format: "%.1f s — double-click to jump here", word.start))
+                    // Paragraphs of 120 words, drawn only when scrolled into view: a 2-hour transcript
+                    // (15–20k words) laid out as one block froze the panel.
+                    let paragraphs = stride(from: 0, to: transcript.words.count, by: 120).map { start in
+                        Array(transcript.words[start..<min(start + 120, transcript.words.count)])
+                    }
+                    LazyVStack(alignment: .leading, spacing: 5) {
+                        ForEach(paragraphs.indices, id: \.self) { index in
+                            WordFlow(spacing: 3, lineSpacing: 5) {
+                                ForEach(paragraphs[index]) { word in
+                                    WordChip(word: word, selected: model.selectedWordIDs.contains(word.id),
+                                             removed: removedIDs.contains(word.id))
+                                        .onTapGesture { model.toggleSelection(word) }
+                                        .simultaneousGesture(TapGesture(count: 2).onEnded { model.seek(toSource: word.start) })
+                                        .help(String(format: "%.1f s — double-click to jump here", word.start))
+                                }
+                            }
                         }
                     }
                 }

@@ -451,8 +451,9 @@ struct ExportSheet: View {
     private var options: some View {
         VStack(spacing: 12) {
             HStack(spacing: 8) {
-                FormatButton(title: "Mac screen", subtitle: "16:10", icon: "laptopcomputer",
-                             selected: model.settings.aspect == .mac) { model.useFormat(.mac) }
+                // "Mac screen" = the recording's own shape (.auto), like everywhere else in the editor.
+                FormatButton(title: "Mac screen", subtitle: "Original", icon: "laptopcomputer",
+                             selected: model.settings.aspect == .auto || model.settings.aspect == .mac) { model.useFormat(.auto) }
                 FormatButton(title: "YouTube", subtitle: "16:9", icon: "play.rectangle.fill",
                              selected: model.settings.aspect == .wide) { model.useFormat(.wide) }
                 FormatButton(title: "Reels · Shorts", subtitle: "9:16", icon: "iphone",

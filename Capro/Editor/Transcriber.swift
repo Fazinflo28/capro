@@ -43,7 +43,10 @@ enum Transcriber {
     static let permissionHelp = "Capro needs Speech Recognition to make a transcript. Open System Settings → Privacy & Security → Speech Recognition → turn Capro ON, then try again."
 
     /// Transcribes a mono audio file that starts at raw.mov time 0.
-    /// Long audio is done in 50-second pieces when on-device recognition is not available.
+    /// Long audio is always done in pieces (5 minutes on this Mac, 50 seconds with Apple's servers, which
+    /// stop at about a minute). Before, a whole 2-hour file went to on-device recognition in one go: no
+    /// progress for the whole time, and any single error threw all the work away.
+    /// Pieces overlap a little, so a word that crosses a cut is heard whole once.
     static func transcribe(audioURL: URL, progress: @escaping @Sendable (Double) -> Void) async throws -> TranscriptFile {
         let recognizer = SFSpeechRecognizer(locale: Locale.current) ?? SFSpeechRecognizer(locale: Locale(identifier: "en-US"))
         guard let recognizer, recognizer.isAvailable else {
@@ -53,31 +56,37 @@ enum Transcriber {
         let rate = file.processingFormat.sampleRate
         let total = Double(file.length) / rate
         let onDevice = recognizer.supportsOnDeviceRecognition
+        let piece = onDevice ? 300.0 : 50.0
+        let overlap = 1.5
 
         var words: [TranscriptWord] = []
-        if onDevice || total <= 55 {
+        if total <= piece + 5 {
+            try Task.checkCancellation()
             words = try await recognize(url: audioURL, offset: 0, recognizer: recognizer, onDevice: onDevice,
-                                        timeout: max(90, total * 2))
+                                        timeout: max(120, total * 3))
             progress(1)
         } else {
-            // Cut into 50 s pieces (with 1 s overlap ignored) and recognize each one.
-            let piece = 50.0
             var start = 0.0
             let temp = FileManager.default.temporaryDirectory
             while start < total {
-                if Task.isCancelled { throw CancellationError() }
-                let length = min(piece, total - start)
+                try Task.checkCancellation()
+                let end = min(total, start + piece)
+                // Audio for this piece: a little before and after, so words on the cut are complete.
+                let from = max(0, start - overlap)
+                let to = min(total, end + overlap)
                 let chunkURL = temp.appendingPathComponent("capro-chunk-\(UUID().uuidString).caf")
-                try writeChunk(from: file, start: start, length: length, to: chunkURL)
+                try writeChunk(from: file, start: from, length: to - from, to: chunkURL)
                 defer { try? FileManager.default.removeItem(at: chunkURL) }
-                var part = try await recognize(url: chunkURL, offset: start, recognizer: recognizer, onDevice: false,
-                                               timeout: 120)
-                for i in part.indices { part[i].id = words.count + i }
-                words.append(contentsOf: part)
-                start += length
+                let part = try await recognize(url: chunkURL, offset: from, recognizer: recognizer, onDevice: onDevice,
+                                               timeout: max(120, (to - from) * 3))
+                // Keep each word once: the piece that owns the moment it starts.
+                let isLast = end >= total
+                words.append(contentsOf: part.filter { $0.start >= start && (isLast || $0.start < end) })
+                start = end
                 progress(min(1, start / total))
             }
         }
+        try Task.checkCancellation()
         words = words.filter { !$0.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
         words.sort { $0.start < $1.start }
         for i in words.indices { words[i].id = i }
@@ -103,11 +112,12 @@ enum Transcriber {
         request.addsPunctuation = true
         request.taskHint = .dictation
 
+        try Task.checkCancellation()
         let box = TaskBox()
         return try await withTaskCancellationHandler {
             try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<[TranscriptWord], Error>) in
                 let once = OnceFlag()
-                box.task = recognizer.recognitionTask(with: request) { result, error in
+                let task = recognizer.recognitionTask(with: request) { result, error in
                     if let result, result.isFinal {
                         guard once.claim() else { return }
                         let words = result.bestTranscription.segments.enumerated().map { index, seg in
@@ -121,21 +131,39 @@ enum Transcriber {
                         // "No speech detected" is not a failure: just no words in this piece.
                         let text = error.localizedDescription.lowercased()
                         if text.contains("no speech") { continuation.resume(returning: []) }
+                        else if box.isCancelled { continuation.resume(throwing: CancellationError()) }
                         else { continuation.resume(throwing: error) }
                     }
                 }
+                box.set(task)
                 DispatchQueue.main.asyncAfter(deadline: .now() + timeout) {
                     guard once.claim() else { return }
-                    box.task?.cancel()
+                    box.cancel()
                     continuation.resume(throwing: RecorderError.setup("Transcription took too long (over \(Int(timeout)) s) and was stopped."))
                 }
             }
         } onCancel: {
-            box.task?.cancel()
+            box.cancel()
         }
     }
 }
 
+/// Holds the running recognition. Cancel can arrive before the task exists: it is then cancelled the
+/// moment it is stored (before, that Cancel was lost and the whole recognition ran anyway).
 private final class TaskBox: @unchecked Sendable {
-    var task: SFSpeechRecognitionTask?
+    private let lock = NSLock()
+    private var task: SFSpeechRecognitionTask?
+    private var cancelled = false
+
+    var isCancelled: Bool { lock.lock(); defer { lock.unlock() }; return cancelled }
+
+    func set(_ newTask: SFSpeechRecognitionTask) {
+        lock.lock(); task = newTask; let cancel = cancelled; lock.unlock()
+        if cancel { newTask.cancel() }
+    }
+
+    func cancel() {
+        lock.lock(); cancelled = true; let current = task; lock.unlock()
+        current?.cancel()
+    }
 }

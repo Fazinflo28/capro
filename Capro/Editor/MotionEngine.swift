@@ -111,6 +111,11 @@ enum MotionEngine {
         centerSpring.reset(CGPoint(x: W / 2, y: H / 2))
         let maxScale = CGFloat(max(1.01, zooms.map(\.scale).max() ?? settings.defaultZoom))
         var followTarget: CGPoint?
+        // Zooms that have started and not ended yet, kept as we walk forward. Before, every frame filtered the
+        // whole zoom list (432,000 frames × every zoom for a 2-hour recording, on each slider move).
+        let sortedZooms = zooms.sorted { $0.start < $1.start }
+        var nextZoom = 0
+        var liveZooms: [ZoomBlock] = []
 
         for i in 0..<count {
             let t = Double(i) * dt
@@ -160,7 +165,12 @@ enum MotionEngine {
             track.cursorAlpha.append(alpha)
 
             // Zoom target
-            let active = zooms.filter { $0.start <= t && t < $0.end }.max { $0.scale < $1.scale }
+            while nextZoom < sortedZooms.count && sortedZooms[nextZoom].start <= t {
+                liveZooms.append(sortedZooms[nextZoom])
+                nextZoom += 1
+            }
+            if !liveZooms.isEmpty { liveZooms.removeAll { $0.end <= t } }
+            let active = liveZooms.max { $0.scale < $1.scale }
             let targetScale = CGFloat(active?.scale ?? 1)
             var targetCenter = followAlways ? cursor : centerSpring.value
             if followAlways { targetCenter = lead }

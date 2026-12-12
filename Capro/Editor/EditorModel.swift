@@ -128,6 +128,7 @@ final class EditorModel: ObservableObject {
     @Published var transcriptMessage: String?
     @Published var selectedWordIDs: Set<Int> = []
     var enhanceTask: Task<Void, Never>?
+    private var waveformTask: Task<Void, Never>?
     var transcriptTask: Task<Void, Never>?
     var enhancedAudioAsset: AVURLAsset?
     @Published private(set) var previewAspect: CGFloat = 16.0 / 9.0
@@ -164,6 +165,7 @@ final class EditorModel: ObservableObject {
     private var backgroundCache = BackgroundCache()
     private var baseBackground = CIImage(color: CIColor.black).cropped(to: CGRect(x: 0, y: 0, width: 1920, height: 1080))
     private var motionKey = ""
+    private var motionZooms: [ZoomBlock] = []
     private var motion = MotionTrack.empty
     private var lastPreviewSize: CGSize = .zero
 
@@ -176,22 +178,37 @@ final class EditorModel: ObservableObject {
     /// Length of the finished video (trim and deleted pieces removed).
     var trimmedDuration: Double { keptSegments.reduce(0) { $0 + $1.duration } }
 
-    /// All pieces between the trim handles, split at every split point.
-    var segments: [ClipSegment] {
+    private struct SegmentInputs: Equatable {
+        let a: Double, b: Double
+        let splits: [Double]
+        let removed: [ClipRange]
+    }
+    /// The cut list is used 30 times a second (playhead) and by every timeline piece; it is only worked out
+    /// again when trim, splits or deleted pieces change (after transcript editing there can be hundreds).
+    private var segmentCache: (inputs: SegmentInputs, all: [ClipSegment], kept: [ClipSegment])?
+
+    private func cachedSegments() -> (all: [ClipSegment], kept: [ClipSegment]) {
         let a = trimStart, b = max(trimEnd, trimStart + 0.2)
+        let inputs = SegmentInputs(a: a, b: b, splits: state.settings.splits, removed: state.settings.removedClips)
+        if let cache = segmentCache, cache.inputs == inputs { return (cache.all, cache.kept) }
         var cuts: [Double] = []
-        for c in state.settings.splits.sorted() where c > a + 0.05 && c < b - 0.05 {
+        for c in inputs.splits.sorted() where c > a + 0.05 && c < b - 0.05 {
             if let last = cuts.last, c - last < 0.05 { continue }
             cuts.append(c)
         }
         let bounds = [a] + cuts + [b]
-        return zip(bounds, bounds.dropFirst()).map { start, end in
+        let all = zip(bounds, bounds.dropFirst()).map { start, end in
             let mid = (start + end) / 2
-            return ClipSegment(start: start, end: end,
-                               removed: state.settings.removedClips.contains { $0.contains(mid) })
+            return ClipSegment(start: start, end: end, removed: inputs.removed.contains { $0.contains(mid) })
         }
+        let kept = all.filter { !$0.removed }
+        segmentCache = (inputs, all, kept)
+        return (all, kept)
     }
-    var keptSegments: [ClipSegment] { segments.filter { !$0.removed } }
+
+    /// All pieces between the trim handles, split at every split point.
+    var segments: [ClipSegment] { cachedSegments().all }
+    var keptSegments: [ClipSegment] { cachedSegments().kept }
     var selectedClip: ClipSegment? { segments.first { $0.id == selectedClipID } }
 
     /// raw.mov time → edited-video time (a time inside a deleted piece jumps to the next kept piece).
@@ -276,6 +293,12 @@ final class EditorModel: ObservableObject {
 
     func close() {
         if markedBusy { BusyFolders.remove(folder); markedBusy = false }
+        // Stop background work: a 2-hour transcription or voice pass kept running (and holding this editor)
+        // after the window closed, and raced a second run when the project was opened again.
+        transcriptTask?.cancel()
+        enhanceTask?.cancel()
+        rebuildTask?.cancel()
+        waveformTask?.cancel()
         player.pause()
         if let timeObserver { player.removeTimeObserver(timeObserver) }
         timeObserver = nil
@@ -290,7 +313,11 @@ final class EditorModel: ObservableObject {
         do {
             var project = try ProjectStore.read(ProjectFile.self, from: folder.appendingPathComponent(ProjectStore.projectName))
             let eventsURL = folder.appendingPathComponent(ProjectStore.eventsName)
-            let events = (try? ProjectStore.read(EventsFile.self, from: eventsURL))
+            // events.json holds every mouse move (tens of MB for a 2-hour recording): read it off the main thread.
+            let loadedEvents = await Task.detached(priority: .userInitiated) {
+                try? ProjectStore.read(EventsFile.self, from: eventsURL)
+            }.value
+            let events = loadedEvents
                 ?? EventsFile(videoWidth: project.video.width, videoHeight: project.video.height,
                               moves: [], clicks: [], cameraBubble: [])
             let raw = AVURLAsset(url: folder.appendingPathComponent(ProjectStore.rawVideoName))
@@ -347,6 +374,11 @@ final class EditorModel: ObservableObject {
             try await rebuildComposition()
             pushSnapshot()
             isLoading = false
+            // "Enhance voice" / boost is on but its file is missing (made by an older Capro, or never finished):
+            // make it again instead of silently playing the plain microphone.
+            if let url = processedMicURL, !FileManager.default.fileExists(atPath: url.path), micTrackIndex != nil {
+                startEnhancing()
+            }
             saveNow()
             transcript = Transcriber.load(folder: folder)
             if transcript?.words.isEmpty ?? true { transcript = nil }
@@ -354,8 +386,10 @@ final class EditorModel: ObservableObject {
             if transcript == nil && !audioKinds.isEmpty { makeTranscript() }
 
             let rawURL = folder.appendingPathComponent(ProjectStore.rawVideoName)
-            Task {
-                let peaks = (try? await withTimeout(seconds: 30, what: "Reading the sound wave") {
+            // About 30 s per hour of sound is plenty even on a slow Mac (it was a flat 30 s: long recordings got no wave).
+            let waveSeconds = max(30, duration / 120)
+            waveformTask = Task {
+                let peaks = (try? await withTimeout(seconds: waveSeconds, what: "Reading the sound wave") {
                     await Waveform.peaks(url: rawURL, buckets: 1600)
                 }) ?? []
                 self.waveform = peaks
@@ -561,8 +595,10 @@ final class EditorModel: ObservableObject {
         let s = settings
 
         let fillAspect: Double? = fillsFrame ? Double(outputSize(shortSide: 1080).width / outputSize(shortSide: 1080).height) : nil
-        let mKey = "\(state.zooms)|\(s.cursorSmoothingOn)|\(s.cursorTension)|\(s.cursorFriction)|\(s.cursorTilt)|\(s.hideIdleCursor)|\(s.idleSeconds)|\(s.zoomSpeed)|\(duration)|\(fillAspect ?? 0)"
-        if mKey != motionKey {
+        // Zooms are compared directly (printing the whole list into a string on every change was slow).
+        let mKey = "\(s.cursorSmoothingOn)|\(s.cursorTension)|\(s.cursorFriction)|\(s.cursorTilt)|\(s.hideIdleCursor)|\(s.idleSeconds)|\(s.zoomSpeed)|\(duration)|\(fillAspect ?? 0)"
+        if mKey != motionKey || state.zooms != motionZooms {
+            motionZooms = state.zooms
             motion = MotionEngine.build(events: events, zooms: state.zooms, settings: s,
                                         duration: duration, videoSize: videoSize, fillAspect: fillAspect)
             motionKey = mKey
@@ -969,6 +1005,7 @@ enum Waveform {
         var peaks = [Float](repeating: 0, count: buckets)
         let total = length.seconds
         while let buffer = output.copyNextSampleBuffer() {
+            if Task.isCancelled { reader.cancelReading(); return [] }     // timed out or the editor closed
             let t = buffer.presentationTimeStamp.seconds
             guard t.isFinite, let block = CMSampleBufferGetDataBuffer(buffer) else { continue }
             var size = 0

@@ -53,14 +53,19 @@ extension EditorModel {
             if Task.isCancelled { return }
             do {
                 try await AudioTools.process(rawURL: raw, trackIndex: index, mode: mode, outURL: temp) { p in
-                    Task { @MainActor in self.enhanceProgress = p }
+                    Task { @MainActor in
+                        // Ignore a cancelled run's last updates (the panel stayed on "Processing 100%").
+                        guard !Task.isCancelled, self.enhanceTask != nil else { return }
+                        self.enhanceProgress = p
+                    }
                 }
                 if Task.isCancelled { try? FileManager.default.removeItem(at: temp); return }
                 try? FileManager.default.removeItem(at: out)
                 try FileManager.default.moveItem(at: temp, to: out)
                 // Keep the folder tidy: remove processed files for other settings
                 let files = (try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? []
-                for f in files where f.hasPrefix(AudioTools.processedPrefix) && f != out.lastPathComponent {
+                for f in files where (f.hasPrefix(AudioTools.processedPrefix) || f.hasPrefix(AudioTools.legacyPrefix))
+                    && f != out.lastPathComponent {
                     try? FileManager.default.removeItem(at: folder.appendingPathComponent(f))
                 }
                 try? FileManager.default.removeItem(at: folder.appendingPathComponent("mic-enhanced.caf"))
@@ -70,6 +75,7 @@ extension EditorModel {
                 self.scheduleRebuild()
             } catch is CancellationError {
                 try? FileManager.default.removeItem(at: temp)
+                if self.enhanceTask == nil { self.enhanceProgress = nil }
             } catch {
                 try? FileManager.default.removeItem(at: temp)
                 self.enhanceProgress = nil
@@ -111,8 +117,21 @@ extension EditorModel {
             }
             do {
                 if !FileManager.default.fileExists(atPath: micURL.path) {
-                    try await AudioTools.process(rawURL: raw, trackIndex: index, mode: .copy, outURL: micURL) { p in
-                        Task { @MainActor in self.transcriptProgress = p * 0.2 }
+                    // Write to a temporary file and only keep it once it's complete: a half-written copy
+                    // (app quit, window closed) used to make every later transcript stop part-way.
+                    let temp = folder.appendingPathComponent("mic-copy-\(UUID().uuidString.prefix(6)).caf")
+                    do {
+                        try await AudioTools.process(rawURL: raw, trackIndex: index, mode: .copy, outURL: temp) { p in
+                            Task { @MainActor in self.transcriptProgress = p * 0.2 }
+                        }
+                        try Task.checkCancellation()
+                        try FileManager.default.moveItem(at: temp, to: micURL)
+                    } catch {
+                        try? FileManager.default.removeItem(at: temp)
+                        throw error
+                    }
+                    for old in AudioTools.legacyNames {
+                        try? FileManager.default.removeItem(at: folder.appendingPathComponent(old))
                     }
                 }
                 let result = try await Transcriber.transcribe(audioURL: micURL) { p in
@@ -132,6 +151,29 @@ extension EditorModel {
     }
 
     func cancelTranscript() { transcriptTask?.cancel() }
+
+    /// IDs of all deleted words, worked out in one pass (words and cuts are both in time order).
+    /// The transcript panel used to test every word against every cut several times per redraw.
+    func removedWordIDs() -> Set<Int> {
+        guard let words = transcript?.words, !settings.removedClips.isEmpty else { return [] }
+        // Join overlapping cuts so one forward walk is enough.
+        var ranges: [ClipRange] = []
+        for r in settings.removedClips.sorted(by: { $0.start < $1.start }) {
+            if let last = ranges.last, r.start <= last.end {
+                ranges[ranges.count - 1].end = max(last.end, r.end)
+            } else {
+                ranges.append(r)
+            }
+        }
+        var result = Set<Int>()
+        var j = 0
+        for w in words.sorted(by: { $0.start < $1.start }) {
+            let mid = (w.start + w.end) / 2
+            while j < ranges.count && ranges[j].end < mid { j += 1 }
+            if j < ranges.count && ranges[j].contains(mid) { result.insert(w.id) }
+        }
+        return result
+    }
 
     func isRemoved(_ word: TranscriptWord) -> Bool {
         let mid = (word.start + word.end) / 2
@@ -160,8 +202,16 @@ extension EditorModel {
         var s = settings
         for run in selectedRuns() {
             guard let first = run.first, let last = run.last else { continue }
-            let start = max(0, first.start - 0.02), end = min(duration, last.end + 0.02)
+            var start = max(0, first.start - 0.02), end = min(duration, last.end + 0.02)
             guard end - start > 0.05 else { continue }
+            // Cuts closer than 0.05 s become one cut. The timeline ignores split points that close together,
+            // so a tiny kept piece between two cuts was really cut while the transcript still showed it kept.
+            let touching = s.removedClips.filter { $0.start < end + 0.05 && start < $0.end + 0.05 }
+            if !touching.isEmpty {
+                start = min(start, touching.map(\.start).min() ?? start)
+                end = max(end, touching.map(\.end).max() ?? end)
+                s.removedClips.removeAll { $0.start < end + 0.05 && start < $0.end + 0.05 }
+            }
             for t in [start, end] where !s.splits.contains(where: { abs($0 - t) < 0.03 }) { s.splits.append(t) }
             s.splits.sort()
             s.removedClips.append(ClipRange(start: start, end: end))

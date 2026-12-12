@@ -4,8 +4,12 @@ import Foundation
 /// Voice enhancer + microphone extraction (for transcription).
 /// Everything is written to separate files in the recording folder; raw.mov is never changed.
 enum AudioTools {
-    static let micCopyName = "mic-original.caf"
-    static let processedPrefix = "mic-processed-"
+    // "v2": files made before audio gaps were kept in sync slowly drifted ahead of the video on long
+    // recordings. New names make Capro build them again; the old files are removed.
+    static let micCopyName = "mic-original-v2.caf"
+    static let processedPrefix = "mic-v2-"
+    static let legacyNames = ["mic-original.caf", "mic-enhanced.caf"]
+    static let legacyPrefix = "mic-processed-"
 
     /// copy = untouched (for transcription) · enhance = full podcast chain · gain = only louder (with limiter)
     enum Mode {
@@ -34,7 +38,9 @@ enum AudioTools {
         let duration = max(try await asset.load(.duration).seconds, 0.1)
 
         // Background priority: this runs while you edit and must never make playback stutter.
-        try await Task.detached(priority: .utility) {
+        // Awaiting a detached task does not pass Cancel on to it, so do that by hand (otherwise every
+        // slider step started another full pass over a 2-hour track, and the old ones kept running).
+        let job = Task.detached(priority: .utility) {
             // Pass 1 (enhance only): how loud is the voice? (90th percentile of 50 ms loudness blocks)
             var gain: Float = 1
             if mode.isEnhance {
@@ -58,53 +64,64 @@ enum AudioTools {
             try? FileManager.default.removeItem(at: outURL)
             var file: AVAudioFile?
             var chain: VoiceChain?
-            var lastRate: Double = 48_000
-            try read(asset: asset, track: track, duration: duration,
-                     progress: { progress(mode.isEnhance ? 0.3 + $0 * 0.7 : $0) }) { samples, rate in
-                lastRate = rate
-                if file == nil {
-                    let settings: [String: Any] = [
-                        AVFormatIDKey: kAudioFormatLinearPCM, AVSampleRateKey: rate, AVNumberOfChannelsKey: 1,
-                        AVLinearPCMBitDepthKey: 32, AVLinearPCMIsFloatKey: true, AVLinearPCMIsNonInterleaved: true,
-                    ]
-                    file = try AVAudioFile(forWriting: outURL, settings: settings,
-                                           commonFormat: .pcmFormatFloat32, interleaved: false)
-                    chain = VoiceChain(rate: Float(rate), gain: gain, mode: mode)
-                }
+            func openFile(rate: Double) throws {
+                guard file == nil else { return }
+                let settings: [String: Any] = [
+                    AVFormatIDKey: kAudioFormatLinearPCM, AVSampleRateKey: rate, AVNumberOfChannelsKey: 1,
+                    AVLinearPCMBitDepthKey: 32, AVLinearPCMIsFloatKey: true, AVLinearPCMIsNonInterleaved: true,
+                ]
+                file = try AVAudioFile(forWriting: outURL, settings: settings,
+                                       commonFormat: .pcmFormatFloat32, interleaved: false)
+                chain = VoiceChain(rate: Float(rate), gain: gain, mode: mode)
+            }
+            func emit(_ samples: [Float]) throws {
                 guard let file else { return }
                 if case .copy = mode {
                     try write(samples, to: file)
                 } else if chain != nil {
                     try write(chain!.process(samples), to: file)
                 }
-            } leadingSilence: { seconds, rate in
-                // Called once with the time of the first sample: pad with silence so the file starts at 0.
-                if file == nil {
-                    let settings: [String: Any] = [
-                        AVFormatIDKey: kAudioFormatLinearPCM, AVSampleRateKey: rate, AVNumberOfChannelsKey: 1,
-                        AVLinearPCMBitDepthKey: 32, AVLinearPCMIsFloatKey: true, AVLinearPCMIsNonInterleaved: true,
-                    ]
-                    file = try AVAudioFile(forWriting: outURL, settings: settings,
-                                           commonFormat: .pcmFormatFloat32, interleaved: false)
-                    chain = VoiceChain(rate: Float(rate), gain: gain, mode: mode)
-                }
-                if let file, seconds > 0.0005 {
-                    try write([Float](repeating: 0, count: Int(seconds * rate)), to: file)
+            }
+            var wroteAnything = false
+            try read(asset: asset, track: track, duration: duration,
+                     progress: { progress(mode.isEnhance ? 0.3 + $0 * 0.7 : $0) }) { samples, rate in
+                try openFile(rate: rate)
+                try emit(samples)
+                wroteAnything = true
+            } silence: { count, rate in
+                try openFile(rate: rate)
+                guard let file, count > 0 else { return }
+                if !wroteAnything {
+                    // Before the first sound: plain silence so the file starts exactly at raw.mov time 0.
+                    try write([Float](repeating: 0, count: count), to: file)
+                } else {
+                    // A gap inside the recording (dropped audio chunks): silence through the chain, so
+                    // everything after it stays in sync with the video.
+                    var left = count
+                    while left > 0 {
+                        let n = min(left, 48_000)
+                        try emit([Float](repeating: 0, count: n))
+                        left -= n
+                    }
                 }
             }
             guard let file else { throw RecorderError.setup("The microphone track is empty.") }
             // The noise / echo cleaner holds back a few milliseconds of sound: write that out too.
             if chain != nil { try write(chain!.finish(), to: file) }
-            _ = lastRate
             progress(1)
-        }.value
+        }
+        try await withTaskCancellationHandler {
+            try await job.value
+        } onCancel: {
+            job.cancel()
+        }
     }
 
     /// Reads the track as mono floats, chunk by chunk.
     private static func read(asset: AVAsset, track: AVAssetTrack, duration: Double,
                              progress: (Double) -> Void,
                              chunk: ([Float], Double) throws -> Void,
-                             leadingSilence: ((Double, Double) throws -> Void)? = nil) throws {
+                             silence: ((Int, Double) throws -> Void)? = nil) throws {
         let reader = try AVAssetReader(asset: asset)
         // No sample-rate / channel keys: Apple's reader rejects some conversions. We keep the track's own rate.
         let output = AVAssetReaderTrackOutput(track: track, outputSettings: [
@@ -124,7 +141,10 @@ enum AudioTools {
         if let problem { throw RecorderError.setup("Audio: \(problem)") }
         if let startProblem { throw RecorderError.setup("Audio: \(startProblem)") }
 
-        var first = true
+        // Frames handed out so far (sound + silence). Every chunk is placed by its own timestamp: gaps get
+        // silence, overlaps are trimmed. Before, chunks were simply joined, so each dropped chunk moved all
+        // later sound earlier — on long recordings the voice drifted out of sync and transcript cuts missed.
+        var delivered: Int64 = 0
         var lastData = Date()
         var lastReported = -1.0
         while true {
@@ -143,23 +163,33 @@ enum AudioTools {
             lastData = Date()
             let rate = asbd.mSampleRate > 0 ? asbd.mSampleRate : 48_000
             let channels = max(Int(asbd.mChannelsPerFrame), 1)
-            if first {
-                first = false
-                try leadingSilence?(max(0, sample.presentationTimeStamp.seconds), rate)
-            }
             let length = CMBlockBufferGetDataLength(block)
+            guard length >= 4 else { continue }
             var interleaved = [Float](repeating: 0, count: length / 4)
             let status = interleaved.withUnsafeMutableBytes { raw in
                 CMBlockBufferCopyDataBytes(block, atOffset: 0, dataLength: length, destination: raw.baseAddress!)
             }
             guard status == kCMBlockBufferNoErr else { continue }
-            let mono: [Float]
+            var mono: [Float]
             if channels == 1 {
                 mono = interleaved
             } else {
                 mono = stride(from: 0, to: interleaved.count - channels + 1, by: channels).map { interleaved[$0] }
             }
+            let startFrame = Int64((max(0, sample.presentationTimeStamp.seconds) * rate).rounded())
+            let tolerance: Int64 = 4
+            if startFrame > delivered + tolerance {
+                let gap = Int(startFrame - delivered)
+                try silence?(gap, rate)
+                delivered += Int64(gap)
+            } else if startFrame < delivered - tolerance {
+                let overlap = Int(delivered - startFrame)
+                if overlap >= mono.count { continue }
+                mono.removeFirst(overlap)
+            }
+            guard !mono.isEmpty else { continue }
             try chunk(mono, rate)
+            delivered += Int64(mono.count)
             // Report progress at most every 0.5%. Reporting every audio chunk sent ~47 updates per second of
             // audio to the screen (hundreds of thousands for a long recording) and froze the editor.
             let fraction = min(1, sample.presentationTimeStamp.seconds / duration)
