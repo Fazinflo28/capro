@@ -247,8 +247,12 @@ final class EditorModel: ObservableObject {
         settings.cameraRoundness = shape.roundness
     }
 
+    private var markedBusy = false
+
     init(folder: URL) {
         self.folder = folder
+        BusyFolders.add(folder)          // the Library won't move or trash it while it's open here
+        markedBusy = true
         playerLayer = AVPlayerLayer(player: player)
         playerLayer.videoGravity = .resizeAspect
         playerLayer.backgroundColor = NSColor.clear.cgColor
@@ -271,6 +275,7 @@ final class EditorModel: ObservableObject {
     }
 
     func close() {
+        if markedBusy { BusyFolders.remove(folder); markedBusy = false }
         player.pause()
         if let timeObserver { player.removeTimeObserver(timeObserver) }
         timeObserver = nil

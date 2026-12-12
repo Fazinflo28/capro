@@ -32,7 +32,9 @@ final class ErrorLog {
         NSLog("Capro: %@", message)
         queue.async {
             var targets = [ProjectStore.rootFolder.appendingPathComponent("app-errors.log")]
-            if let folder = projectFolder {
+            // Only into a project folder that still exists: creating it again made an empty "ghost" copy
+            // when a recording had been moved or trashed.
+            if let folder = projectFolder, FileManager.default.fileExists(atPath: folder.path) {
                 targets.append(folder.appendingPathComponent(ProjectStore.errorLogName))
             }
             for url in targets { Self.append(line, to: url) }

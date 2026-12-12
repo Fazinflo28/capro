@@ -12,9 +12,14 @@ enum DriveUploader {
 
     /// The "Capro" folder in your Drive (created once, then remembered).
     static func ensureFolder(token: TokenProvider) async throws -> String {
-        if let saved = UserDefaults.standard.string(forKey: "drive.folderID"),
-           (try? await request("GET", "https://www.googleapis.com/drive/v3/files/\(saved)?fields=id,trashed", token: token))?["trashed"] as? Bool == false {
-            return saved
+        if let saved = UserDefaults.standard.string(forKey: "drive.folderID") {
+            do {
+                let info = try await request("GET", "https://www.googleapis.com/drive/v3/files/\(saved)?fields=id,trashed", token: token)
+                if info["trashed"] as? Bool != true { return saved }
+            } catch DriveError.http(let code, _) where code == 404 {
+                // The folder was deleted: make a new one below.
+            }
+            // Any other error (no internet, timeout) is thrown above — it must not create a second "Capro" folder.
         }
         let json = try await request("POST", "https://www.googleapis.com/drive/v3/files?fields=id", token: token, json: [
             "name": "Capro",
@@ -82,14 +87,22 @@ enum DriveUploader {
                     failures = 0
                     progress(Double(offset) / Double(size))
                 case 401:
-                    failures += 1           // token expired mid-upload: get a new one and retry
+                    failures += 1           // token expired mid-upload: throw the old one away, get a new one, retry
                     if failures > 3 { throw DriveError.http(401, "unauthorized") }
+                    await GoogleDriveAccount.shared.invalidateAccessToken()
+                    try await Task.sleep(nanoseconds: UInt64(failures) * 500_000_000)
                 case 404, 410:
                     throw DriveError.http(code, "The upload session expired. Please try sharing again.")
                 case 500...599:
                     failures += 1
                     if failures > 5 { throw DriveError.http(code, "Google Drive is having trouble. Try again in a minute.") }
                     try await Task.sleep(nanoseconds: UInt64(pow(2.0, Double(failures))) * 500_000_000)
+                    switch try? await uploadStatus(sessionURL: sessionURL, size: size, token: token) {
+                    case .resumeAt(let confirmed)?: offset = confirmed
+                    case .done(let id)?: progress(1); return id
+                    case .expired?: throw DriveError.http(410, "The upload session expired. Please try sharing again.")
+                    case nil: break
+                    }
                 default:
                     throw DriveError.http(code, String(data: data, encoding: .utf8) ?? "")
                 }
@@ -99,9 +112,18 @@ enum DriveUploader {
                 failures += 1
                 if failures > 5 { throw DriveError.badResponse("The upload kept failing (\(error.localizedDescription)). Check your internet and try again.") }
                 try await Task.sleep(nanoseconds: UInt64(pow(2.0, Double(failures))) * 500_000_000)
-                if let confirmed = try? await uploadedSoFar(sessionURL: sessionURL, size: size, token: token) {
+                // The last chunk may have arrived even though its answer got lost: then Drive already has the file.
+                switch try? await uploadStatus(sessionURL: sessionURL, size: size, token: token) {
+                case .resumeAt(let confirmed)?:
                     offset = confirmed
                     progress(Double(offset) / Double(size))
+                case .done(let id)?:
+                    progress(1)
+                    return id
+                case .expired?:
+                    throw DriveError.http(410, "The upload session expired. Please try sharing again.")
+                case nil:
+                    break
                 }
             }
         }
@@ -114,15 +136,36 @@ enum DriveUploader {
         return end + 1
     }
 
-    private static func uploadedSoFar(sessionURL: URL, size: Int64, token: TokenProvider) async throws -> Int64 {
+    enum UploadStatus {
+        case resumeAt(Int64)
+        case done(String)
+        case expired
+    }
+
+    /// Asks Drive how much of the file it has. 308 = keep going from there; 200/201 = it's all there (file id);
+    /// 404/410 = the session is gone. Before, every answer without a Range header meant "start from 0" —
+    /// a finished multi-GB upload whose last answer got lost was sent again from the beginning.
+    private static func uploadStatus(sessionURL: URL, size: Int64, token: TokenProvider) async throws -> UploadStatus {
         var status = URLRequest(url: sessionURL)
         status.httpMethod = "PUT"
         status.timeoutInterval = requestTimeout
         status.setValue("Bearer \(try await token())", forHTTPHeaderField: "Authorization")
         status.setValue("0", forHTTPHeaderField: "Content-Length")
         status.setValue("bytes */\(size)", forHTTPHeaderField: "Content-Range")
-        let (_, response) = try await URLSession.shared.data(for: status)
-        return nextOffset(from: response as? HTTPURLResponse) ?? 0
+        let (data, response) = try await URLSession.shared.data(for: status)
+        let code = (response as? HTTPURLResponse)?.statusCode ?? 0
+        switch code {
+        case 308:
+            return .resumeAt(nextOffset(from: response as? HTTPURLResponse) ?? 0)
+        case 200, 201:
+            let json = (try? JSONSerialization.jsonObject(with: data) as? [String: Any]) ?? [:]
+            guard let id = json["id"] as? String else { throw DriveError.badResponse("upload finished without a file id") }
+            return .done(id)
+        case 404, 410:
+            return .expired
+        default:
+            throw DriveError.http(code, "upload status")
+        }
     }
 
     // MARK: Sharing

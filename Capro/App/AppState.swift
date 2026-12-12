@@ -670,6 +670,7 @@ final class AppState: ObservableObject {
 
         self.session = session
         currentFolder = folder
+        BusyFolders.add(folder)
         recordingActivity = ProcessInfo.processInfo.beginActivity(
             options: [.userInitiated, .idleDisplaySleepDisabled, .idleSystemSleepDisabled, .latencyCritical],
             reason: "Capro is recording")
@@ -808,6 +809,7 @@ final class AppState: ObservableObject {
         }
 
         NotificationCenter.default.post(name: .caproLibraryChanged, object: nil)
+        if let currentFolder { BusyFolders.remove(currentFolder) }
         currentFolder = nil
         currentProject = nil
         phase = .idle

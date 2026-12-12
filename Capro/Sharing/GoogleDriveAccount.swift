@@ -168,6 +168,12 @@ final class GoogleDriveAccount: ObservableObject {
         isConnected = false
     }
 
+    /// Google said the token is no longer valid (before its expiry time): the next call gets a fresh one.
+    func invalidateAccessToken() {
+        accessToken = nil
+        accessExpiry = .distantPast
+    }
+
     /// A working access token (refreshed automatically when it is about to expire).
     func validAccessToken() async throws -> String {
         if let accessToken, Date() < accessExpiry { return accessToken }

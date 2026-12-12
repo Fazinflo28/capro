@@ -74,12 +74,18 @@ final class LibraryModel: ObservableObject {
 
     // MARK: Scanning
 
+    private var reloadGeneration = 0
+
     func reload() {
         let root = self.root
         isLoading = true
+        reloadGeneration += 1
+        let generation = reloadGeneration
         Task.detached(priority: .userInitiated) {
             let result = LibraryModel.scan(root: root)
             await MainActor.run {
+                // A slower, older scan must not overwrite a newer one (a trashed recording came back).
+                guard generation == self.reloadGeneration else { return }
                 self.folders = result.folders
                 self.items = result.items
                 self.isLoading = false
@@ -143,9 +149,17 @@ final class LibraryModel: ObservableObject {
         } catch { fail("Could not create the folder: \(error.localizedDescription)") }
     }
 
+    /// Refuses (with a message) when a recording is being recorded or is open in an editor.
+    private func refuseIfBusy(_ urls: [URL]) -> Bool {
+        guard let busy = urls.first(where: { BusyFolders.isBusy($0) }) else { return false }
+        fail("\"\(busy.lastPathComponent)\" is being recorded or is open in the editor. Stop the recording or close the editor first.")
+        return true
+    }
+
     func rename(folder: LibraryFolder, to newName: String) {
         let name = cleaned(newName)
         guard !name.isEmpty, name != folder.name else { return }
+        guard !refuseIfBusy([folder.url]) else { return }
         let target = uniqueURL(in: root, name: name)
         do {
             try FileManager.default.moveItem(at: folder.url, to: target)
@@ -156,8 +170,20 @@ final class LibraryModel: ObservableObject {
 
     /// Deletes a folder. Recordings inside are kept and moved back to Unsorted.
     func delete(folder: LibraryFolder) {
+        guard !refuseIfBusy([folder.url]) else { return }
+        var stuck: [String] = []
         for sub in Self.subfolders(of: folder.url) where Self.isProject(sub) {
-            try? FileManager.default.moveItem(at: sub, to: uniqueURL(in: root, name: sub.lastPathComponent))
+            do {
+                try FileManager.default.moveItem(at: sub, to: uniqueURL(in: root, name: sub.lastPathComponent))
+            } catch {
+                stuck.append(sub.lastPathComponent)
+            }
+        }
+        // Never put recordings in the Trash by accident: if one could not be moved out, keep the folder.
+        guard stuck.isEmpty else {
+            fail("The folder was kept because these recordings could not be moved out of it: \(stuck.joined(separator: ", ")).")
+            reload()
+            return
         }
         NSWorkspace.shared.recycle([folder.url]) { _, error in
             Task { @MainActor in
@@ -178,6 +204,7 @@ final class LibraryModel: ObservableObject {
         case .all, .unsorted: target = root
         case .folder(let url): target = url
         }
+        guard !refuseIfBusy(urls) else { return false }
         var moved = false
         for url in urls where Self.isProject(url) {
             guard url.deletingLastPathComponent().standardizedFileURL != target.standardizedFileURL else { continue }
@@ -193,6 +220,7 @@ final class LibraryModel: ObservableObject {
     func rename(item: LibraryItem, to newName: String) {
         let name = cleaned(newName)
         guard !name.isEmpty, name != item.name else { return }
+        guard !refuseIfBusy([item.url]) else { return }
         do {
             try FileManager.default.moveItem(at: item.url,
                                              to: uniqueURL(in: item.url.deletingLastPathComponent(), name: name))
@@ -205,6 +233,7 @@ final class LibraryModel: ObservableObject {
     /// Moves several recordings to the Trash (you can put them back from the Trash in Finder).
     func trash(_ urls: [URL]) {
         guard !urls.isEmpty else { return }
+        guard !refuseIfBusy(urls) else { return }
         NSWorkspace.shared.recycle(urls) { _, error in
             Task { @MainActor in
                 if let error { self.fail("Could not move to Trash: \(error.localizedDescription)") }

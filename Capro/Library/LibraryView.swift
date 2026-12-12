@@ -480,7 +480,8 @@ struct RecordingCard: View {
         .onTapGesture(count: 2, perform: open)
         .simultaneousGesture(TapGesture(count: 1).onEnded { if !editing { click() } })
         .animation(.easeOut(duration: 0.12), value: hovering)
-        .task(id: item.url) { thumbnail = await Thumbnails.image(for: item.url) }
+        // Include the length: a recording first listed while still recording gets its picture once it's saved.
+        .task(id: "\(item.url.path)|\(item.duration)") { thumbnail = await Thumbnails.image(for: item.url) }
         .help("Double-click to open in the editor · drag onto a folder to move")
     }
 

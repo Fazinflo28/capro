@@ -70,9 +70,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// If you quit while recording, save the recording first.
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         let state = AppState.shared
-        guard state.phase == .recording else { return .terminateNow }
+        guard state.phase != .idle else { return .terminateNow }
+        // Recording, starting or still saving ("Saving…" after Stop): finish the files first. Quitting while
+        // saving used to cut off the end of long recordings and leave project.json without a duration.
         Task { @MainActor in
-            await state.stopRecording()
+            while state.phase == .starting || state.phase == .finishing {
+                try? await Task.sleep(nanoseconds: 200_000_000)
+            }
+            if state.phase == .recording { await state.stopRecording() }
             NSApp.reply(toApplicationShouldTerminate: true)
         }
         return .terminateLater
