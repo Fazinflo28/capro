@@ -62,7 +62,7 @@ struct SettingsView: View {
             }
 
             Section("Safety") {
-                Text("If no video frame is written for 30 seconds — or the camera or microphone stops — the recording stops by itself, saves, and tells you why. Recordings stop automatically after 3 hours.")
+                Text("If no video frame is written for 30 seconds, or the disk is almost full, the recording stops by itself, saves, and tells you why. If the camera or microphone stops, the screen keeps recording. Recordings stop automatically after 5 hours (pauses don’t count).")
                     .font(.caption).foregroundStyle(.secondary)
             }
         }

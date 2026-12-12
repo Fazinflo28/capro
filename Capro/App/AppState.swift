@@ -8,7 +8,7 @@ import SwiftUI
 @MainActor
 final class AppState: ObservableObject {
     static let shared = AppState()
-    static let maxRecordingSeconds: TimeInterval = 3 * 60 * 60   // safety limit: 3 hours
+    static let maxRecordingSeconds: TimeInterval = 5 * 60 * 60   // safety limit: 5 hours of recorded time (pauses not counted)
 
     enum Phase: Equatable { case idle, starting, recording, finishing }
 
