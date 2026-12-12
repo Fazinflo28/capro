@@ -121,7 +121,7 @@ final class CameraWriter {
         var frames: Int
     }
 
-    /// Finishes camera.mov. Never takes longer than 30 seconds.
+    /// Finishes camera.mov. Never takes longer than `RecordingSession.finishTimeout`.
     func finish() async -> Swift.Result<Result, Error> {
         await withCheckedContinuation { (continuation: CheckedContinuation<Swift.Result<Result, Error>, Never>) in
             queue.async {
@@ -147,7 +147,7 @@ final class CameraWriter {
                             "camera.mov: \(writer.error?.localizedDescription ?? "could not be finished")")))
                     }
                 }
-                self.queue.asyncAfter(deadline: .now() + 30) {
+                self.queue.asyncAfter(deadline: .now() + RecordingSession.finishTimeout) {
                     guard once.claim() else { return }
                     continuation.resume(returning: .failure(RecorderError.finishTimedOut))
                 }

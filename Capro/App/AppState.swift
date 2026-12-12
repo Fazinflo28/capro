@@ -87,6 +87,9 @@ final class AppState: ObservableObject {
     private var pausedTotal: TimeInterval = 0
     private var pauseBegan: Date?
     private var clockTimer: Timer?
+    /// Keeps the Mac awake (no display/system sleep, no App Nap) while recording. Without it a long recording
+    /// where you only talk (no mouse or keyboard) let the display sleep and macOS throttle Capro's timers.
+    private var recordingActivity: NSObjectProtocol?
     private var recordHotKey: HotKey?
     private var pauseHotKey: HotKey?
     private var pendingFatal: Error?
@@ -135,7 +138,7 @@ final class AppState: ObservableObject {
         activationObserver = NotificationCenter.default.addObserver(forName: NSApplication.didBecomeActiveNotification,
                                                                     object: nil, queue: .main) { [weak self] _ in
             Task { @MainActor in
-                CameraManager.shared.feedsWindowPreview = true
+                CameraManager.shared.feedsWindowPreview = self?.hiddenWindows.isEmpty ?? true
                 // Only when the RECORDER is in front — not when you come back to the editor (the recorder window
                 // is often still open behind it, which used to switch the camera bubble on over the editor).
                 if let self, self.recorderWindowInFront { await self.resumeCameraIfWanted() }
@@ -667,6 +670,9 @@ final class AppState: ObservableObject {
 
         self.session = session
         currentFolder = folder
+        recordingActivity = ProcessInfo.processInfo.beginActivity(
+            options: [.userInitiated, .idleDisplaySleepDisabled, .idleSystemSleepDisabled, .latencyCritical],
+            reason: "Capro is recording")
         startDate = Date()
         pausedTotal = 0
         pauseBegan = nil
@@ -721,6 +727,8 @@ final class AppState: ObservableObject {
 
         let result = await session.stop()
         self.session = nil
+        if let recordingActivity { ProcessInfo.processInfo.endActivity(recordingActivity) }
+        recordingActivity = nil
         lastProjectFolder = folder
 
         switch result {
@@ -827,10 +835,13 @@ final class AppState: ObservableObject {
         let currentPause = pauseBegan.map { Date().timeIntervalSince($0) } ?? 0
         let newElapsed = max(0, Date().timeIntervalSince(startDate) - pausedTotal - currentPause)
         if Int(newElapsed) != Int(elapsed) { elapsed = newElapsed }       // redraw once per second, not 4×
-        if Date().timeIntervalSince(startDate) >= Self.maxRecordingSeconds {
+        // The limit counts recorded time (pauses don't count). Stop the clock first so this fires only once.
+        if newElapsed >= Self.maxRecordingSeconds {
+            clockTimer?.invalidate()
+            clockTimer = nil
             Task {
                 await stopRecording()
-                infoMessage = (infoMessage ?? "") + " (Stopped automatically at the 3-hour safety limit.)"
+                infoMessage = (infoMessage ?? "") + " (Stopped automatically at the \(Int(Self.maxRecordingSeconds / 3600))-hour limit.)"
             }
         }
     }
@@ -840,11 +851,16 @@ final class AppState: ObservableObject {
     private func hideMainWindows() {
         hiddenWindows = NSApp.windows.filter { $0.isVisible && $0.canBecomeMain && !($0 is NSPanel) }
         hiddenWindows.forEach { $0.orderOut(nil) }
+        // Nobody can see the in-window camera preview now: stop feeding it (a hidden layer kept queueing frames).
+        if !hiddenWindows.isEmpty { CameraManager.shared.feedsWindowPreview = false }
     }
 
     private func showMainWindows() {
         hiddenWindows.forEach { $0.makeKeyAndOrderFront(nil) }
-        if !hiddenWindows.isEmpty { NSApp.activate(ignoringOtherApps: true) }
+        if !hiddenWindows.isEmpty {
+            CameraManager.shared.feedsWindowPreview = true
+            NSApp.activate(ignoringOtherApps: true)
+        }
         hiddenWindows = []
     }
 

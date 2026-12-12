@@ -65,7 +65,7 @@ enum RecorderError: LocalizedError {
         case .stalled(let s): return "No new video frame was written for \(s) seconds, so the recording was stopped to keep your file safe."
         case .deviceStalled(let s): return s
         case .noFrames: return "Screen capture never delivered a picture, so there is nothing to save."
-        case .finishTimedOut: return "Finishing the video file took longer than 30 seconds and was stopped."
+        case .finishTimedOut: return "Finishing the video file took longer than \(Int(RecordingSession.finishTimeout)) seconds and was stopped."
         }
     }
 }
@@ -78,6 +78,7 @@ enum RecorderError: LocalizedError {
 final class RecordingSession: NSObject, SCStreamOutput, SCStreamDelegate, AVCaptureAudioDataOutputSampleBufferDelegate {
     var fps: Int32 { request.fps }
     static let stallTimeout: TimeInterval = 30
+    static let finishTimeout: TimeInterval = 120
 
     let request: RecordingRequest
     private var timeline: RecordingTimeline { request.timeline }
@@ -633,7 +634,7 @@ final class RecordingSession: NSObject, SCStreamOutput, SCStreamDelegate, AVCapt
 
     // MARK: - Stop
 
-    /// Stops everything and finishes raw.mov (and camera.mov). Never takes longer than ~40 seconds.
+    /// Stops everything and finishes raw.mov (and camera.mov). Each file gets at most `finishTimeout` to close.
     func stop() async -> Result<RecordingResult, Error> {
         // Make sure a paused recording is "closed" so the timeline is complete.
         if timeline.isPaused { timeline.resume(atHost: MouseEventLogger.hostNow()) }
@@ -683,9 +684,11 @@ final class RecordingSession: NSObject, SCStreamOutput, SCStreamDelegate, AVCapt
                     self.appendVideo(pixelBuffer, at: nowOut, repeated: true)
                 }
 
+                // Only tracks that really got sound end up in raw.mov. Listing an empty one shifted the names
+                // (Mac sound was then treated as the microphone in the editor).
                 var tracks: [String] = []
-                if self.micInput != nil { tracks.append("mic") }
-                if self.systemInput != nil { tracks.append("system") }
+                if self.micInput != nil && self.stats.micBuffers > 0 { tracks.append("mic") }
+                if self.systemInput != nil && self.stats.systemAudioBuffers > 0 { tracks.append("system") }
 
                 let result = RecordingResult(
                     videoStartOutput: self.firstPTS.seconds,
@@ -719,7 +722,8 @@ final class RecordingSession: NSObject, SCStreamOutput, SCStreamDelegate, AVCapt
                             RecorderError.writerFailed(writer.error?.localizedDescription ?? "the file could not be finished")))
                     }
                 }
-                self.queue.asyncAfter(deadline: .now() + 30) {
+                // Long recordings (1–2 h) on a busy or slow disk can take a while to close.
+                self.queue.asyncAfter(deadline: .now() + Self.finishTimeout) {
                     guard once.claim() else { return }
                     // Do not cancel: cancelling may delete the file. Thanks to the 5-second
                     // fragments, most of the recording can usually still be opened.

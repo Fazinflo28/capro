@@ -116,6 +116,8 @@ final class ScreenPreview: NSObject, SCStreamOutput, SCStreamDelegate {
         }
         _ = ObjCExceptionCatcher.catching {
             if layer.status == .failed { layer.flush() }
+            // A layer that is not on screen stops taking frames; skip instead of piling them up.
+            guard layer.isReadyForMoreMediaData else { return }
             layer.enqueue(sampleBuffer)
         }
     }
